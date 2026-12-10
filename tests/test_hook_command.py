@@ -1,12 +1,15 @@
 """A hook's call of the command line: which answers end a waiter, and one parse of its read."""
 
+import json
 import subprocess
 from unittest.mock import Mock
 
 import pytest
 
 from herdr_letters import cli, mailbox
-from herdr_letters.hook import command
+from herdr_letters import seat as seats
+from herdr_letters.hook import codex, command, raw
+from test_seat import Proc
 
 
 def refusal(code: str) -> str:
@@ -43,3 +46,17 @@ def test_the_waiters_read_reaches_the_mailbox_whole(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(mailbox, "Mailbox", lambda _environ: box)
     assert cli.run(["read", "--wait", "--timeout", "5", "--skip-id", "X"]) == 0
     box.read.assert_called_once_with(5.0, ("X",), lane="agent")
+
+
+def test_a_codex_thread_in_the_shared_daemon_does_not_bind_and_says_why(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    started = {"session_id": "s", "hook_event_name": "SessionStart"}
+    monkeypatch.setattr(raw, "event", lambda: started)
+    shared = Proc(10, "/opt/bin/codex", "app-server", "--managed-daemon")
+    monkeypatch.setattr(seats.psutil, "Process", lambda: Proc(12, "/bin/sh", parent=shared))
+    bind = Mock()
+    monkeypatch.setattr(command, "bind", bind)
+    said = json.loads(codex.answer({"HC_TERMINAL_ID": "t1", "HC_TERMINAL_SOCKET": "/core"}))
+    assert "codex --no-daemon" in said["hookSpecificOutput"]["additionalContext"]
+    bind.assert_not_called()

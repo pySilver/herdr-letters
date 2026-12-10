@@ -94,6 +94,15 @@ def from_ancestors(term: Terminal, harness: Harness, native: str) -> Binding:
     raise Unanswered(TOOL, "the calling harness is not the top-level agent in this terminal")
 
 
+def daemon() -> bool:
+    """Whether the nearest agent above this process is Codex's shared app-server daemon.
+
+    Codex 0.175 runs each thread in that daemon by default, with the environment of the
+    terminal that started it first. Nothing tells which terminal a thread of it belongs to."""
+    proc = next((one for one in psutil.Process().parents() if interactive(one)), None)
+    return proc is not None and interactive(proc) == CODEX and "app-server" in proc.cmdline()[1:]
+
+
 def top_level(proc: psutil.Process, term: Terminal) -> bool:
     """Accept the harness started as the terminal program or below its launcher."""
     if term.pid is None:

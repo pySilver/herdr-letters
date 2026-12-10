@@ -51,8 +51,9 @@ def call[Outcome](act: Callable[[Mailbox], Outcome]) -> Outcome:
         raise Refusal(
             LETTERS,
             str(error),
-            "start Claude Code or Codex with the herdr-letters plugin in that terminal, "
-            "then try again",
+            "start Claude Code or Codex with the herdr-letters plugin in that terminal, then "
+            "try again; start Codex there with `codex --no-daemon`, and it gets its mailbox "
+            "at its first prompt",
         ) from error
     except (OSError, UnicodeError, Unanswered) as error:
         raise Refusal(LETTERS, str(error), FIX) from error

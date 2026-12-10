@@ -57,6 +57,10 @@ codex plugin marketplace add /path/to/herdr-letters
 codex plugin add herdr-letters@herdr-letters
 ```
 
+In a Herdr terminal, start Codex with `codex --no-daemon`. By default Codex runs each thread
+in a shared background server, and the tool cannot tell which terminal a thread of that
+server belongs to. Such a thread gets no letters, and the hook tells it so.
+
 Review the `SessionStart` hook in Codex `/hooks`. The MCP server `herdr_letters` gives
 Codex four tools: `send`, `read`, `ack` and `reply`. For unattended use, select
 **Always allow** for each tool one time.
