@@ -117,6 +117,21 @@ private folder for its wake cursors and its fault log:
 
 Only the owner can read the folder (mode `0700`).
 
+## What it was tested on
+
+These ran live on 2026-12-10:
+
+- macOS 27.2.1 on Apple silicon.
+- Herdr Core `hc` 0.1.23.
+- Claude Code 2.1.341.
+- Codex `codex-cli` 0.175.0, started with `--no-daemon`.
+- The tool installed with `uv tool install` from GitHub, and both plugins installed as this
+  README says.
+- Two Cores on one Mac, connected with `hc machine add --via`. Claude Code and Codex each
+  took letters, and replies went both ways.
+
+Linux and two machines over ssh have no live test yet.
+
 ## Known limits
 
 - Each agent must be the top-level program of its Herdr terminal. A nested agent or a
@@ -127,7 +142,7 @@ Only the owner can read the folder (mode `0700`).
 - After `/new` in Codex, the hook tells the new thread about waiting letters at its
   next turn. Codex does not start a turn for them. A letter whose wake runs while `/new`
   lands is one of them: its `codex queue` goes to the old thread, and the sender's receipt
-  still says `queued`. This path has no live Codex trial.
+  still says `queued`.
 - A Codex wake on a connected Core runs `herdr-letters cue` there through `hc exec`, with
   the environment of that Core's server. It finds the app in the folders the plugin hook
   searches, then on that server's `PATH`. An app in another folder needs that server's
