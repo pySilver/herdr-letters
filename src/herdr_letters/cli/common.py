@@ -6,7 +6,15 @@ from typing import TYPE_CHECKING
 
 import click
 
-from herdr_letters.errors import Forbidden, Moved, Refusal, Unanswered, Unbound, Vacant
+from herdr_letters.errors import (
+    Forbidden,
+    Moved,
+    Refusal,
+    Unanswered,
+    Unbound,
+    Unlisted,
+    Vacant,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -54,6 +62,14 @@ def call[Outcome](act: Callable[[Mailbox], Outcome]) -> Outcome:
             "start Claude Code or Codex with the herdr-letters plugin in that terminal, then "
             "try again; start Codex there with `codex --no-daemon`, and it gets its mailbox "
             "at its first prompt",
+        ) from error
+    except Unlisted as error:
+        raise Refusal(
+            LETTERS,
+            str(error),
+            "add that Core on this one with `hc machine add` (see `hc machine add --help`), "
+            "then try again; for letters both ways, each Core needs the other in "
+            "`hc machine ls`",
         ) from error
     except (OSError, UnicodeError, Unanswered) as error:
         raise Refusal(LETTERS, str(error), FIX) from error

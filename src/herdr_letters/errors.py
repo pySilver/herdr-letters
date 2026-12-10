@@ -29,6 +29,10 @@ class Vacant(Unanswered):
     """No agent in the addressed terminal has a mailbox."""
 
 
+class Unlisted(Unanswered):
+    """The address names a Core that is not in this Core's machine list."""
+
+
 class Forbidden(Unanswered):
     """A step this caller may not take, such as a system notice from inside a terminal."""
 

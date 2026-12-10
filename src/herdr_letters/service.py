@@ -9,7 +9,7 @@ import msgspec
 from herdr_letters import box as boxes
 from herdr_letters import seat as seats
 from herdr_letters.core import Machines, Status
-from herdr_letters.errors import Moved, Unanswered, Unbound
+from herdr_letters.errors import Moved, Unanswered, Unbound, Unlisted
 from herdr_letters.wire import TOOL, Wire
 
 if TYPE_CHECKING:
@@ -45,7 +45,7 @@ class Service:
         for one in machines.machines:
             if one.id and machine in {one.name, one.id}:
                 return Target(one.id, terminal, one.name)
-        raise Unanswered(TOOL, f"no connected Core matches {machine}")
+        raise Unlisted(TOOL, f"no Core in this Core's machine list matches {machine}")
 
     def own(self) -> Target:
         name = self.environ.get("HC_TERMINAL_ID", "")

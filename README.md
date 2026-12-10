@@ -103,6 +103,9 @@ Use `hc ls --json` in a Herdr terminal to find the address of the other terminal
 - `machine/t7` is terminal 7 on a connected Core. Use the machine's name or its
   permanent ID.
 
+A reply goes back to the sender's Core. For letters both ways, each Core needs the other in
+its machine list (`hc machine ls`). Add a missing one with `hc machine add`.
+
 ## Where state lives
 
 Herdr Core keeps one document for each terminal (`herdr-letters-t7`). The tool keeps a
