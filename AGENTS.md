@@ -33,16 +33,19 @@ uv run pytest
 
 A fake shows neither the draft in the input box nor Codex after `/new`. Before each release,
 run this live trial by hand, on a private Core as above, with each plugin installed from the
-checkout. Two terminals: the agent in one, the sender in the other.
+checkout. Two terminals: the agent on trial in one, the sender in the other. A letter goes
+from one agent to another, so the sender is a second Claude Code with the plugin, and you ask
+it to send.
 
-1. Claude Code: start `claude`, and type a draft in its input box without sending it. From
-   the other terminal, run `herdr-letters send t7 --text "Say hello."`, with the agent's
-   terminal in place of `t7`. Check that Claude Code wakes and reads the letter, and that
-   the draft is whole after its turn.
-2. Codex: the same with `codex`: type a draft, send a letter, check that Codex wakes and
-   that the draft is whole.
-3. Codex after `/new`: send a letter and leave it unread. Run `/new`, then send the new
-   thread a prompt. Check that it reads the letter, and that `herdr-letters ack ID` works.
+1. Claude Code: start `claude` in both terminals. In the agent's input box, type a draft
+   without sending it. Ask the sender to run `herdr-letters send t7 --text "Say hello."`,
+   with the agent's terminal in place of `t7`. Check that the agent wakes and reads the
+   letter, and that the draft is whole after its turn.
+2. Codex: the same with `codex` in the agent's terminal: type a draft, ask the sender to
+   send a letter, check that Codex wakes and that the draft is whole.
+3. Codex after `/new`: ask the sender to send a letter, and leave it unread. Run `/new`,
+   then send the new thread a prompt. Check that it reads the letter, and that its `ack`
+   tool acknowledges it.
 
 ## Layout
 

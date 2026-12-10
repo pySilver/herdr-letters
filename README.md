@@ -23,7 +23,11 @@ uv tool install git+https://github.com/pySilver/herdr-letters
 ```
 
 uv gets Python 3.14 for the tool. The agent's shell needs `hc`, the Herdr Core command,
-and `herdr-letters` on its `PATH`.
+and `herdr-letters` on its `PATH`. `uv tool install` puts `herdr-letters` in its bin folder
+(`~/.local/bin`) and warns when that folder is not on `PATH`. The plugin hook does not need
+`PATH`, but the agent's Bash and the Codex MCP server run `herdr-letters` by name. Run
+`uv tool update-shell` to add the folder to `PATH` in your shell's startup files, then start
+the agent from a new shell.
 
 ## The Claude Code plugin
 
@@ -58,6 +62,10 @@ Codex four tools: `send`, `read`, `ack` and `reply`. For unattended use, select
 **Always allow** for each tool one time.
 
 ## Commands
+
+An agent sends letters, in its own Herdr terminal: Claude Code with the plugin runs these
+commands, and Codex uses its MCP tools (`send`, `read`, `ack` and `reply`). A person does not
+send from a plain shell. To send a letter, ask your agent to send it.
 
 Each command prints one JSON document. Exit 0 is a success. Exit 1 is a refusal with a
 `code`, a `why` and a `fix`. Exit 3 is a fault. Exit 2 is a wrong command line.
