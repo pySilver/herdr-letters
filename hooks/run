@@ -8,6 +8,7 @@
 # output. `wake` passes the app's exit 2 and its cue on stderr to Claude Code, which starts a
 # turn without touching the input box. `codex` passes the app's output on when it exits 0.
 # The remote Codex wake searches in the same order (`CUE` in src/herdr_letters/mailbox.py).
+# The app finds `hc` itself, with no PATH either (`searched` in src/herdr_letters/core.py).
 [ -n "${HC_TERMINAL_ID:-}" ] && [ -n "${HC_TERMINAL_SOCKET:-}" ] || exit 0
 case ${1:-} in
   wake|codex) ;;

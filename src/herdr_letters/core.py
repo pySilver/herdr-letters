@@ -1,5 +1,6 @@
 """Address the selected Herdr Core with `hc`."""
 
+import os
 import subprocess
 from typing import TYPE_CHECKING
 
@@ -16,9 +17,28 @@ TIMEOUT = 15
 
 
 def environment(environ: Mapping[str, str]) -> dict[str, str]:
-    """Pass the terminal's own socket to commands started inside it."""
+    """Pass the terminal's own socket to commands started inside it, and find `hc` where
+    Herdr installs it when `PATH` does not name it."""
     own = environ.get("HC_TERMINAL_SOCKET")
-    return {**environ, "HC_SOCKET": own} if own else dict(environ)
+    found = {**environ, "HC_SOCKET": own} if own else dict(environ)
+    found["PATH"] = searched(environ)
+    return found
+
+
+def searched(environ: Mapping[str, str]) -> str:
+    """`PATH`, then the folders `hc` is installed in: `$HC_INSTALL_DIR` or `~/.local/bin`
+    (Herdr's `install.sh` and `hc machine add --install`), then Homebrew's. A far Core server
+    that `hc exec` runs the wake under, or an agent a GUI app started, has a short `PATH`."""
+    home = environ.get("HOME", "")
+    installed = environ.get("HC_INSTALL_DIR", "")
+    folders = (
+        *(environ.get("PATH") or "").split(os.pathsep),
+        installed if installed.startswith("/") else "",
+        f"{home}/.local/bin" if home.startswith("/") else "",
+        "/opt/homebrew/bin",
+        "/usr/local/bin",
+    )
+    return os.pathsep.join(dict.fromkeys(folder for folder in folders if folder))
 
 
 def output(environ: Mapping[str, str], tool: str, *argv: str, payload: bytes = b"") -> bytes:

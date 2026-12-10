@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 # herdr-letters TERMINAL ID`. `hc exec` runs it with the far Core server's environment, whose
 # `PATH` rarely has the app, so it searches as `hooks/run` does (keep the two in step):
 # `$HERDR_LETTERS_BIN` when absolute, Homebrew on Apple silicon, then on Intel, then uv's tool
-# folder. Then `PATH`.
+# folder. Then `PATH`. The app then finds `hc` itself (`core.searched`).
 CUE = (
     'case ${HERDR_LETTERS_BIN:-} in /*) exec "$HERDR_LETTERS_BIN" cue "$@" ;; esac; '
     "for app in /opt/homebrew/bin/herdr-letters /usr/local/bin/herdr-letters "

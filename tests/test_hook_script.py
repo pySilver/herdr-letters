@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -87,19 +88,31 @@ def test_the_hook_runs_the_app_and_passes_its_exit(
 
 
 @pytest.mark.skipif(any(one.exists() for one in INSTALLED), reason="installed")
-def test_the_remote_wake_finds_the_app_as_the_hook_does_then_on_path(tmp_path: Path) -> None:
+def test_the_remote_wake_finds_the_app_and_hc_with_a_short_path(tmp_path: Path) -> None:
+    # Herdr's installer puts `hc` in ~/.local/bin; the far Core server's PATH has no such folder.
+    installed = tmp_path / ".local" / "bin"
+    installed.mkdir(parents=True)
+    (installed / "hc").write_text("#!/bin/sh\necho core\n")
+    (installed / "hc").chmod(0o755)
+
     def woke(folder: Path, **more: str) -> str:
+        """The stand-in app calls `hc` as the app does, and records its words and the answer."""
         app = folder / "herdr-letters"
-        app.parent.mkdir(parents=True)
-        app.write_text(f'#!/bin/sh\necho "$*" > "{tmp_path}/call"\n')
+        app.parent.mkdir(parents=True, exist_ok=True)
+        app.write_text(
+            f"#!{sys.executable}\nimport os, sys\n"
+            "from herdr_letters.core import environment, output\n"
+            'said = output(environment(os.environ), "hc").decode()\n'
+            f'open("{tmp_path}/call", "w").write(" ".join(sys.argv[1:]) + " " + said)\n'
+        )
         app.chmod(0o755)
         environ = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), **more}
         argv = ["/bin/sh", "-c", CUE, "herdr-letters", "t2", "ID"]
         subprocess.run(argv, env=environ, timeout=10, check=True)
         return (tmp_path / "call").read_text()
 
-    # Where `uv tool install` puts it, and with no app there, on the far Core's PATH.
-    assert woke(tmp_path / ".local" / "bin") == "cue t2 ID\n"
-    (tmp_path / ".local" / "bin" / "herdr-letters").unlink()
+    # Where `uv tool install` puts the app, and with no app there, on the far Core's PATH.
+    assert woke(installed) == "cue t2 ID core\n"
+    (installed / "herdr-letters").unlink()
     elsewhere = tmp_path / "elsewhere"
-    assert woke(elsewhere, PATH=f"{elsewhere}:/usr/bin:/bin") == "cue t2 ID\n"
+    assert woke(elsewhere, PATH=f"{elsewhere}:/usr/bin:/bin") == "cue t2 ID core\n"

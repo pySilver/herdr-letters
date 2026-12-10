@@ -22,8 +22,9 @@ the repository with uv:
 uv tool install git+https://github.com/pySilver/herdr-letters
 ```
 
-uv gets Python 3.14 for the tool. The agent's shell needs `hc`, the Herdr Core command,
-and `herdr-letters` on its `PATH`. `uv tool install` puts `herdr-letters` in its bin folder
+uv gets Python 3.14 for the tool. The agent's shell needs `herdr-letters` on its `PATH`.
+The tool finds `hc`, the Herdr Core command, on `PATH`, then where Herdr's installer
+(`~/.local/bin`) and Homebrew put it. `uv tool install` puts `herdr-letters` in its bin folder
 (`~/.local/bin`) and warns when that folder is not on `PATH`. The plugin hook does not need
 `PATH`, but the agent's Bash and the Codex MCP server run `herdr-letters` by name. Run
 `uv tool update-shell` to add the folder to `PATH` in your shell's startup files, then start
@@ -146,7 +147,7 @@ Linux and two machines over ssh have no live test yet.
 - A Codex wake on a connected Core runs `herdr-letters cue` there through `hc exec`, with
   the environment of that Core's server. It finds the app in the folders the plugin hook
   searches, then on that server's `PATH`. An app in another folder needs that server's
-  `PATH` or its `HERDR_LETTERS_BIN` to name it.
+  `PATH` or its `HERDR_LETTERS_BIN` to name it. The app there finds `hc` as it does here.
 - The mailbox of one terminal holds 1 MiB. Unread letters stay until acknowledged. An
   acknowledged letter keeps its receipt for 24 hours, so a retry with its delivery key
   gives the same letter. Then the next write drops it.
