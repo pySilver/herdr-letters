@@ -128,7 +128,15 @@ def wake_for(service: Service, target: Target, note: state.Letter, box: state.Bo
             note.id,
         )
         reply = output(service.environ, CORE, *args)
-        answer = msgspec.json.decode(reply, type=Cued)
+        try:
+            answer = msgspec.json.decode(reply, type=Cued)
+        except msgspec.DecodeError as error:
+            # The letter is stored: a sender with no delivery key must not send it again.
+            raise Unanswered(
+                TOOL,
+                f"letter {note.id} is stored, so do not send it again; the remote Core's "
+                f"answer to its Codex wake does not read: {error}",
+            ) from error
         if not answer.ok:
             raise Unanswered(TOOL, "the remote Core could not wake the Codex thread")
         return answer.status

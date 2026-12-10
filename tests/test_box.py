@@ -4,8 +4,9 @@ from uuid import uuid4
 
 import pytest
 
-from conftest import LOCAL, Clock, Cores, agent, registered
+from conftest import LOCAL, REMOTE, Clock, Cores, agent, registered
 from herdr_letters import box as state
+from herdr_letters import mailbox as mail
 from herdr_letters.errors import Unanswered
 
 
@@ -44,6 +45,18 @@ def test_two_senders_at_once_lose_no_letter_and_a_lost_reply_writes_once(cores: 
     assert cores.writes == writes + 1
     assert [note.id for note in review.read(0)][-1:] == [sent.id]
     assert len(review.read(0)) == 3
+
+
+def test_a_remote_wake_that_does_not_read_names_the_stored_letter(
+    cores: Cores, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lead = registered(LOCAL, "t1")
+    review = registered(REMOTE, "t2", "codex")
+    monkeypatch.setattr(mail, "output", lambda *_args: b"a warning\n{}")
+    with pytest.raises(Unanswered, match="stored") as refused:
+        lead.send("peer/t2", "question", None)
+    [note] = review.read(0)
+    assert note.id in str(refused.value)
 
 
 def test_a_clear_keeps_the_unread_letters_and_a_new_process_does_not_take_them(
