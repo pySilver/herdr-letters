@@ -9,7 +9,7 @@ from msgspec.structs import replace
 from herdr_letters import box as state
 from herdr_letters import channels as events
 from herdr_letters.core import CORE, output
-from herdr_letters.errors import Forbidden, Moved, Unanswered
+from herdr_letters.errors import Forbidden, Moved, Stored, Unanswered
 from herdr_letters.service import Service, Target
 from herdr_letters.wire import TOOL
 
@@ -95,13 +95,16 @@ def publish(
     target = addressed(service, name)
     service.live(target)
     box, note = posted(service.slot(target), target, sender, draft)
-    wake = wake_for(service, target, note, box)
-    if wake == "unconfirmed":
-        raise Unanswered(
+    try:
+        wake = confirmed(wake_for(service, target, note, box))
+    except Unanswered as error:
+        # The letter is stored: a sender with no delivery key must not send it again.
+        cause = error.said if error.tool == TOOL else str(error)
+        raise Stored(
             TOOL,
-            f"the native handover of {note.id} is unconfirmed; "
-            "the recipient can read and acknowledge this ID",
-        )
+            f"letter {note.id} to {target.address()} is stored, so do not send it again; "
+            f"its wake failed: {cause}",
+        ) from error
     return Receipt(
         note.id,
         sender.shown(service.core),
@@ -110,6 +113,14 @@ def publish(
         note.body is not None and wake != "acknowledged",
         wake,
     )
+
+
+def confirmed(wake: str) -> str:
+    if wake == "unconfirmed":
+        raise Unanswered(
+            TOOL, "the native handover is unconfirmed; the recipient can read and acknowledge it"
+        )
+    return wake
 
 
 def wake_for(service: Service, target: Target, note: state.Letter, box: state.Box) -> str:
@@ -133,11 +144,8 @@ def wake_for(service: Service, target: Target, note: state.Letter, box: state.Bo
         try:
             answer = msgspec.json.decode(reply, type=Cued)
         except msgspec.DecodeError as error:
-            # The letter is stored: a sender with no delivery key must not send it again.
             raise Unanswered(
-                TOOL,
-                f"letter {note.id} is stored, so do not send it again; the remote Core's "
-                f"answer to its Codex wake does not read: {error}",
+                TOOL, f"the remote Core's answer to the Codex wake does not read: {error}"
             ) from error
         if not answer.ok:
             raise Unanswered(TOOL, "the remote Core could not wake the Codex thread")

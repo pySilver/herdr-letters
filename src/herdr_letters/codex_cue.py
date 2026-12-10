@@ -75,15 +75,12 @@ def cue(service: Service, target: Target, key: str) -> str:
         queue(service, target, box.binding, note)
     except BEFORE_QUEUE as error:
         slot.update(partial(mark, key, token, ""))
-        raise Unanswered(
-            TOOL, f"Codex could not start the queue command for {key}: {error}"
-        ) from error
+        raise Unanswered(TOOL, f"Codex could not start the queue command: {error}") from error
     except subprocess.CalledProcessError as error:
         slot.update(partial(mark, key, token, ""))
         raise Unanswered(
             TOOL,
-            f"Codex refused the queue for {key} (exit {error.returncode}); "
-            "the next cue tries again",
+            f"Codex refused the queue (exit {error.returncode}); the next cue tries again",
         ) from error
     except subprocess.TimeoutExpired as error:
         # The native queue has no idempotency key. A second send could repeat a body.
@@ -91,9 +88,8 @@ def cue(service: Service, target: Target, key: str) -> str:
             return "acknowledged"
         raise Unanswered(
             TOOL,
-            f"the Codex wake for {key} is unconfirmed: `codex queue` gave no answer in "
-            f"{QUEUE_TIMEOUT} s; the letter is stored, so do not send it again; `/new` in the "
-            "recipient's Codex names it to the new thread",
+            f"the Codex wake is unconfirmed: `codex queue` gave no answer in {QUEUE_TIMEOUT} s; "
+            "`/new` in the recipient's Codex names the letter to the new thread",
         ) from error
     saved = slot.update(partial(mark, key, token, QUEUED))
     return "acknowledged" if state.found(saved, key).body is None else QUEUED

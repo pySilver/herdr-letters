@@ -33,6 +33,10 @@ class Unlisted(Unanswered):
     """The address names a Core that is not in this Core's machine list."""
 
 
+class Stored(Unanswered):
+    """The letter is stored, and its wake failed after that."""
+
+
 class Forbidden(Unanswered):
     """A step this caller may not take, such as a system notice from inside a terminal."""
 

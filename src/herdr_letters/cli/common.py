@@ -10,6 +10,7 @@ from herdr_letters.errors import (
     Forbidden,
     Moved,
     Refusal,
+    Stored,
     Unanswered,
     Unbound,
     Unlisted,
@@ -62,6 +63,14 @@ def call[Outcome](act: Callable[[Mailbox], Outcome]) -> Outcome:
             "start Claude Code or Codex with the herdr-letters plugin in that terminal, then "
             "try again; start Codex there with `codex --no-daemon`, and it gets its mailbox "
             "at its first prompt",
+        ) from error
+    except Stored as error:
+        raise Refusal(
+            LETTERS,
+            str(error),
+            "the recipient can read the letter now; a send without its delivery key gives it a "
+            "second copy. A resend with the same `--delivery` key gives the same letter and "
+            "tries a failed wake again; it does not repeat a wake that may have reached Codex",
         ) from error
     except Unlisted as error:
         raise Refusal(

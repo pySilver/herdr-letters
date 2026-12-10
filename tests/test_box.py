@@ -55,16 +55,33 @@ def test_two_senders_at_once_lose_no_letter_and_a_lost_reply_writes_once(cores: 
     assert [note.body for note in review.read(0)] == ["from t3", "from t1", "its reply was lost"]
 
 
-def test_a_remote_wake_that_does_not_read_names_the_stored_letter(
-    cores: Cores, monkeypatch: pytest.MonkeyPatch
+def test_a_failed_wake_names_the_stored_letter_and_a_keyed_resend_wakes_again(
+    cores: Cores, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     lead = registered(LOCAL, "t1")
     review = registered(REMOTE, "t2", "codex")
-    monkeypatch.setattr(mail, "output", lambda *_args: b"a warning\n{}")
-    with pytest.raises(Unanswered, match="stored") as refused:
-        lead.send("peer/t2", "question", None)
-    [note] = review.read(0)
-    assert note.id in str(refused.value)
+    monkeypatch.setattr(mail, "Mailbox", lambda _environ: lead)
+    send = ["send", "peer/t2", "--text", "question", "--delivery", "key"]
+    # The far Core has no app, then answers with words that do not read, then wakes Codex.
+    answers = [Unanswered("hc", "cannot start herdr-letters"), b"a warning\n{}"]
+
+    def far(*_args: str) -> bytes:
+        answer = answers.pop(0) if answers else b'{"ok":true,"result":"queued"}'
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(mail, "output", far)
+    for _ in range(2):
+        assert cli.run(send) == 1
+        refusal = json.loads(capsys.readouterr().out)["refusal"]
+        [note] = review.read(0)
+        assert refusal["code"] == "letters"
+        assert f"letter {note.id} to peer/t2 is stored" in refusal["why"]
+    assert cli.run(send) == 0
+    receipt = json.loads(capsys.readouterr().out)["result"]
+    assert (receipt["id"], receipt["wake"]) == (note.id, "queued")
+    assert len(review.read(0)) == 1
 
 
 def test_a_clear_keeps_the_unread_letters_and_a_new_process_does_not_take_them(
