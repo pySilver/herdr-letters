@@ -24,6 +24,11 @@ def test_a_resend_with_a_delivery_key_gives_the_same_letter(
     again = lead.send("t2", "question", "key")
     assert (again.id, again.pending) == (first.id, False)
     assert review.read(0) == ()
+    # The receipt is gone after RETAIN: the first resend delivers the letter again.
+    clock.at += 7200
+    late = lead.send("t2", "question", "key")
+    assert (late.id, late.pending) == (first.id, True)
+    assert [note.body for note in review.read(0)] == ["question"]
 
 
 def test_two_senders_at_once_lose_no_letter_and_a_lost_reply_writes_once(cores: Cores) -> None:

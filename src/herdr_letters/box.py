@@ -111,7 +111,7 @@ class Slot:
         return registered(self.read().stored)
 
     def update(self, change: Callable[[Box | None], Box]) -> Box:
-        """Apply `change`, and drop the receipts acknowledged before `RETAIN`, in one write.
+        """Drop the receipts acknowledged before `RETAIN`, then apply `change`, in one write.
 
         One time for the whole update, so a retry after a lost reply sees the same result."""
         change = partial(pruned, change, now())
@@ -147,11 +147,15 @@ class Slot:
 
 
 def pruned(change: Callable[[Box | None], Box], at: float, before: Box | None) -> Box:
-    after = change(before)
-    kept = tuple(
-        note for note in after.letters if note.body is not None or at - note.acked < RETAIN
-    )
-    return after if kept == after.letters else replace(after, letters=kept)
+    """Drop the expired receipts first, so that `change` never sees one: a resend after
+    `RETAIN` delivers its letter again."""
+    if before is not None:
+        kept = tuple(
+            note for note in before.letters if note.body is not None or at - note.acked < RETAIN
+        )
+        if kept != before.letters:
+            before = replace(before, letters=kept)
+    return change(before)
 
 
 def registered(box: Box | None) -> Box:
