@@ -71,7 +71,8 @@ Codex four tools: `send`, `read`, `ack` and `reply`. For unattended use, select
 ## Commands
 
 An agent sends letters, in its own Herdr terminal: Claude Code with the plugin runs these
-commands, and Codex uses its MCP tools (`send`, `read`, `ack` and `reply`). A person does not
+commands, and Codex uses its MCP tools (`send`, `read`, `ack` and `reply`). Codex's sandbox
+blocks the command line: from Codex's shell, `hc` cannot reach the Core. A person does not
 send from a plain shell. To send a letter, ask your agent to send it.
 
 Each command prints one JSON document. Exit 0 is a success. Exit 1 is a refusal with a
