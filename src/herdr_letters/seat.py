@@ -14,7 +14,12 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 CODEX: Literal["codex"] = "codex"
-HEADLESS = frozenset(("exec", "e", "app-server", "-p", "--print"))
+# The words that make each harness headless. They differ: Codex's `-p` is `--profile`
+# (`codex --help`, codex-cli 0.175.0), Claude Code's is `--print`.
+HEADLESS: Mapping[str, frozenset[str]] = {
+    "claude": frozenset(("-p", "--print")),
+    CODEX: frozenset(("exec", "e", "app-server")),
+}
 NATIVE = "HERDR_LETTERS_NATIVE"
 
 type Harness = Literal["claude", "codex", "worker"]
@@ -91,7 +96,8 @@ def top_level(proc: psutil.Process, term: Terminal) -> bool:
     """Accept the harness started as the terminal program or below its launcher."""
     if term.pid is None:
         return False
-    if not HEADLESS.isdisjoint(proc.cmdline()[1:]):
+    headless = HEADLESS.get(interactive(proc) or "", frozenset())
+    if not headless.isdisjoint(proc.cmdline()[1:]):
         return False
     if proc.pid == term.pid:
         return True

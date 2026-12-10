@@ -36,6 +36,8 @@ NODE = "/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js"
         (Proc(10, "/opt/bin/claude", "--print", "hi"), False),
         (Proc(10, "/opt/bin/codex", "exec", "hi"), False),
         (Proc(10, "/opt/bin/codex", "app-server"), False),
+        # For Codex, -p is --profile, not --print.
+        (Proc(10, "/opt/bin/codex", "-p", "work"), True),
         (Proc(11, "/opt/bin/claude", parent=SHELL), True),
         (Proc(11, "node", NODE, parent=SHELL), True),
         (Proc(11, "/opt/bin/codex", parent=CLAUDE), False),
