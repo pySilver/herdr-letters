@@ -1,0 +1,34 @@
+#!/bin/sh
+# The plugins' one hook line: `/bin/sh "$PLUGIN_ROOT/hooks/run" SELECTOR` runs
+# `herdr-letters hook SELECTOR` with the hook's event on stdin. The plugin has no Python of its
+# own, so this finds the app: $HERDR_LETTERS_BIN when it is an absolute path (a test, a trial,
+# a checkout's .venv/bin/herdr-letters), else Homebrew's on Apple silicon, then on Intel, then
+# uv's tool folder. A PATH is never read: a Claude Code that a GUI app started has
+# /usr/bin:/bin alone. Outside a Herdr terminal, and when no app is found, it exits 0 with no
+# output. `wake` passes the app's exit 2 and its cue on stderr to Claude Code, which starts a
+# turn without touching the input box. `codex` passes the app's output on when it exits 0.
+[ -n "${HC_TERMINAL_ID:-}" ] && [ -n "${HC_TERMINAL_SOCKET:-}" ] || exit 0
+case ${1:-} in
+  wake|codex) ;;
+  *) exit 0 ;;
+esac
+if [ -n "${HERDR_LETTERS_BIN:-}" ]; then
+  case $HERDR_LETTERS_BIN in
+    /*) set -- "$1" "$HERDR_LETTERS_BIN" ;;
+    *) exit 0 ;;
+  esac
+else
+  set -- "$1" /opt/homebrew/bin/herdr-letters /usr/local/bin/herdr-letters \
+    "${XDG_BIN_HOME:-$HOME/.local/bin}/herdr-letters"
+fi
+name=$1
+shift
+for app do
+  [ -x "$app" ] || continue
+  if [ "$name" = wake ]; then exec "$app" hook wake; fi
+  if reply=$("$app" hook "$name" 2>/dev/null); then
+    [ -z "$reply" ] || printf '%s\n' "$reply"
+  fi
+  break
+done
+exit 0

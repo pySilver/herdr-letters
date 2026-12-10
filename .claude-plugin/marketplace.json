@@ -1,0 +1,15 @@
+{
+  "name": "herdr-letters",
+  "description": "herdr-letters, as one plugin for Claude Code.",
+  "owner": {
+    "name": "pySilver"
+  },
+  "plugins": [
+    {
+      "name": "herdr-letters",
+      "source": "./",
+      "description": "Letters between coding agents in Herdr terminals.",
+      "version": "0.1.0"
+    }
+  ]
+}

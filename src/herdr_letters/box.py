@@ -1,0 +1,192 @@
+"""A mailbox is one versioned document on the recipient's Core. Acknowledgment drops the body."""
+
+from typing import TYPE_CHECKING
+from uuid import uuid4
+
+import msgspec
+from msgspec.structs import replace
+
+from herdr_letters.errors import Moved, Unanswered, Unbound
+from herdr_letters.seat import Binding
+from herdr_letters.wire import TOOL, Conflict
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from herdr_letters.wire import Wire
+
+
+DOCUMENT_LIMIT = 1024 * 1024  # doc.set, Herdr Core 0.1.23.
+# The sender of a notice that is no agent's, such as a board's. No Core terminal has this name.
+SYSTEM = "system"
+
+
+def digest(body: bytes) -> str:
+    import hashlib
+
+    return hashlib.sha256(body).hexdigest()
+
+
+class Address(msgspec.Struct, frozen=True):
+    core: str
+    terminal: str
+    native: str
+
+    def shown(self, here: str) -> str:
+        if self.core == here:
+            return self.terminal
+        return f"{self.core}/{self.terminal}"
+
+
+class Letter(msgspec.Struct, frozen=True):
+    id: str
+    sender: Address
+    recipient: Address
+    conversation: str
+    parent: str | None
+    signature: str
+    body: str | None
+    cue: str = ""
+    lane: str = "agent"
+
+
+class Draft(msgspec.Struct, frozen=True):
+    body: str
+    delivery: str | None
+    lane: str
+    parent: Letter | None = None
+
+
+class Box(msgspec.Struct, frozen=True):
+    owner: Address
+    binding: Binding
+    letters: tuple[Letter, ...] = ()
+
+
+class Document(msgspec.Struct, frozen=True):
+    version: int
+    stored: Box | None = msgspec.field(name="value")
+
+
+class Revision(msgspec.Struct, frozen=True):
+    version: int
+
+
+def document(terminal: str) -> str:
+    """The name of the Core document that holds the mailbox of `terminal`."""
+    return f"herdr-letters-{terminal}"
+
+
+class Slot:
+    def __init__(self, wire: Wire, terminal: str, machine: str | None) -> None:
+        self.wire = wire
+        self.name = document(terminal)
+        self.arguments: dict[str, object] = {"name": self.name}
+        if machine:
+            self.arguments["on"] = machine
+
+    def read(self) -> Document:
+        return self.wire.call("doc.get", self.arguments, Document)
+
+    def box(self) -> Box:
+        return registered(self.read().stored)
+
+    def update(self, change: Callable[[Box | None], Box]) -> Box:
+        current = self.read()
+        while True:
+            try:
+                return self.commit(current, change)
+            except Conflict:
+                current = self.read()
+
+    def commit(self, current: Document, change: Callable[[Box | None], Box]) -> Box:
+        after = change(current.stored)
+        if after == current.stored:
+            return after
+        try:
+            self.write(after, current.version)
+        except Unanswered:
+            # The Core may have committed the change before its reply was lost.
+            latest = self.read().stored
+            if latest is not None and change(latest) == latest:
+                return latest
+            raise
+        return after
+
+    def write(self, after: Box, version: int) -> None:
+        if len(msgspec.json.encode(after)) > DOCUMENT_LIMIT:
+            raise Unanswered(
+                TOOL,
+                "Core inbox limit is 1 MiB; acknowledge mail or start a new terminal",
+            )
+        arguments = {**self.arguments, "version": version, "value": after}
+        self.wire.call("doc.set", arguments, Revision)
+
+
+def registered(box: Box | None) -> Box:
+    if box is None:
+        raise Unbound(TOOL, "no live harness registered this mailbox")
+    return box
+
+
+def matching(box: Box, key: str) -> Letter | None:
+    for letter in box.letters:
+        if letter.id == key:
+            return letter
+    return None
+
+
+def found(box: Box, key: str) -> Letter:
+    note = matching(box, key)
+    if note is None:
+        raise Unanswered(TOOL, f"this mailbox has no message {key}")
+    return note
+
+
+def letter(sender: Address, recipient: Address, draft: Draft) -> Letter:
+    if not draft.body.strip():
+        raise Unanswered(TOOL, "a message needs a body")
+    reply = draft.parent.id if draft.parent else None
+    token = draft.delivery or str(uuid4())
+    identity = (sender, recipient.core, recipient.terminal, reply, draft.lane, token)
+    key = digest(msgspec.json.encode(identity))
+    conversation = draft.parent.conversation if draft.parent else key
+    return Letter(
+        key,
+        sender,
+        recipient,
+        conversation,
+        reply,
+        digest(draft.body.encode()),
+        draft.body,
+        lane=draft.lane,
+    )
+
+
+def append(note: Letter, before: Box | None) -> Box:
+    box = registered(before)
+    if box.owner != note.recipient:
+        raise Unanswered(TOOL, "the recipient changed native sessions")
+    previous = matching(box, note.id)
+    if previous is None:
+        return replace(box, letters=(*box.letters, note))
+    if previous.recipient != note.recipient:
+        raise Unanswered(TOOL, "this delivery key belongs to a previous native recipient")
+    if previous.signature != note.signature:
+        raise Unanswered(TOOL, "this delivery key already names different words")
+    return box
+
+
+def acknowledge(owner: Address, keys: tuple[str, ...], before: Box | None) -> Box:
+    box = registered(before)
+    if box.owner != owner:
+        raise Moved(TOOL, "the active mailbox changed before acknowledgment")
+    for key in keys:
+        if found(box, key).recipient != owner:
+            raise Unanswered(TOOL, "the message belongs to another native session")
+    return replace(
+        box,
+        letters=tuple(
+            replace(note, body=None) if note.id in keys else note for note in box.letters
+        ),
+    )

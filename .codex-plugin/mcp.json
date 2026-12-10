@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "herdr_letters": {
+      "command": "herdr-letters",
+      "args": ["mcp"],
+      "env_vars": [
+        "HC_TERMINAL_ID",
+        "HC_TERMINAL_SOCKET",
+        "PATH"
+      ]
+    }
+  }
+}

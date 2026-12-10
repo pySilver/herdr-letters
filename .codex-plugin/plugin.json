@@ -1,0 +1,10 @@
+{
+  "name": "herdr-letters",
+  "version": "0.1.0",
+  "description": "Letters between coding agents in Herdr terminals: MCP tools and a native wake, with no keystroke in the input box.",
+  "author": {"name": "pySilver"},
+  "repository": "https://github.com/pySilver/herdr-letters",
+  "license": "MIT",
+  "hooks": "./hooks/codex.json",
+  "mcpServers": "./.codex-plugin/mcp.json"
+}

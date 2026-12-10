@@ -1,0 +1,56 @@
+"""Map Core errors to a refusal at the command-line boundary."""
+
+import os
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import click
+
+from herdr_letters.errors import Moved, Refusal, Unanswered, Unbound
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from herdr_letters.mailbox import Mailbox
+
+# The refusal codes. A waiter ends on MOVED and UNBOUND and retries on LETTERS.
+LETTERS = "letters"
+MOVED = "letters-moved"
+UNBOUND = "letters-unbound"
+FIX = "the owner checks the named Core terminal and its active agent"
+
+
+def call[Outcome](act: Callable[[Mailbox], Outcome]) -> Outcome:
+    from herdr_letters.mailbox import Mailbox
+
+    try:
+        return act(Mailbox(os.environ))
+    except Moved as error:
+        raise Refusal(
+            MOVED,
+            str(error),
+            "the session that owns this terminal's mailbox now reads its letters",
+        ) from error
+    except Unbound as error:
+        raise Refusal(
+            UNBOUND,
+            str(error),
+            "start the agent in the Herdr terminal with the herdr-letters plugin, "
+            "or run `herdr-letters bind` from it",
+        ) from error
+    except (OSError, UnicodeError, Unanswered) as error:
+        raise Refusal(LETTERS, str(error), FIX) from error
+
+
+def source(text: str | None, filename: str | None) -> str | Path:
+    """Select one source before the command contacts Core."""
+    if filename is None and text is not None:
+        return text
+    if text is None and filename is not None:
+        return Path(filename)
+    raise click.UsageError("Supply either --text or --file.", click.get_current_context())
+
+
+def words(body: str | Path) -> str:
+    """Read a file inside the CLI's error boundary, or return the given text whole."""
+    return body.read_text(encoding="utf-8") if isinstance(body, Path) else body

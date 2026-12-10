@@ -1,0 +1,31 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact|fork",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec /bin/sh \"$CLAUDE_PLUGIN_ROOT/hooks/run\" wake",
+            "timeout": 2000000,
+            "asyncRewake": true,
+            "rewakeSummary": "herdr-letters"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec /bin/sh \"$CLAUDE_PLUGIN_ROOT/hooks/run\" wake",
+            "timeout": 2000000,
+            "asyncRewake": true,
+            "rewakeSummary": "herdr-letters"
+          }
+        ]
+      }
+    ]
+  }
+}

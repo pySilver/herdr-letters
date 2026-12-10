@@ -1,0 +1,75 @@
+# herdr-letters: letters between coding agents in Herdr terminals.
+#
+#     uv sync --locked          the package and the tools into .venv
+#     uv run ruff format        the one format
+#     uv run ruff check         the lint
+#     uv run pyrefly check      the types
+#     uv run pytest             the tests
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "herdr-letters"
+version = "0.1.0"
+description = "Letters between coding agents in Herdr terminals, with no keystroke in any input box."
+readme = "README.md"
+requires-python = ">=3.14"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "pySilver" }]
+dependencies = [
+    "click>=8.3",
+    "msgspec>=0.20",
+    "psutil>=7.0",
+    "mcp>=1,<2",
+]
+
+[project.urls]
+Repository = "https://github.com/pySilver/herdr-letters"
+
+[project.scripts]
+herdr-letters = "herdr_letters.cli:main"
+
+[dependency-groups]
+dev = [
+    "pyrefly>=0.40",
+    "pytest>=9.0",
+    "ruff>=0.14",
+    "types-psutil>=7.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/herdr_letters"]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "BLE", "UP", "SIM", "RUF", "PL", "TC", "PT", "S", "C4", "RET"]
+ignore = [
+    "S603",    # every subprocess call here runs a fixed program with list arguments
+    "S607",    # hc and codex are found on the agent's PATH on purpose
+    "PLR2004", # small literal numbers in tests
+    "PLC0415", # an import inside a function keeps a hook and a command fast, and breaks cycles
+    "PLR0917", # the mailbox's functions take their parts by position, as in Lem
+]
+
+[tool.ruff.lint.flake8-type-checking]
+# msgspec reads a Struct's annotations when the module loads.
+runtime-evaluated-base-classes = ["msgspec.Struct"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S108", "PLR0913"]
+
+[tool.pyrefly]
+project-includes = ["src", "tests"]
+search-path = ["src", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]
+addopts = ["-ra", "--strict-markers"]

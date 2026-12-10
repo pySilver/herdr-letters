@@ -1,0 +1,10 @@
+{
+  "name": "herdr-letters",
+  "version": "0.1.0",
+  "description": "Letters between coding agents in Herdr terminals. A letter wakes Claude Code through an asyncRewake hook and never types into the input box.",
+  "author": {
+    "name": "pySilver"
+  },
+  "repository": "https://github.com/pySilver/herdr-letters",
+  "license": "MIT"
+}
