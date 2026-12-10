@@ -15,8 +15,7 @@ arrive while you type, and your draft stays in the input box.
 
 ## Install
 
-The Homebrew formula comes with the first release. Until then, install the tool from
-the repository with uv:
+Install the tool from GitHub with uv, then the plugin of each agent you use:
 
 ```bash
 uv tool install git+https://github.com/pySilver/herdr-letters
@@ -51,16 +50,17 @@ Outside a Herdr terminal, the hook does nothing.
 
 ## The Codex plugin
 
-Clone the repository. Then add it as a Codex marketplace:
+Add the repository as a Codex marketplace, then the plugin:
 
 ```bash
-codex plugin marketplace add /path/to/herdr-letters
+codex plugin marketplace add pySilver/herdr-letters
 codex plugin add herdr-letters@herdr-letters
 ```
 
 In a Herdr terminal, start Codex with `codex --no-daemon`. By default Codex runs each thread
 in a shared background server, and the tool cannot tell which terminal a thread of that
-server belongs to. Such a thread gets no letters, and the hook tells it so.
+server belongs to. Such a thread gets no letters, and the hook tells it so. The Herdr app's
+agent menu already starts Codex this way.
 
 Review the `SessionStart` hook in Codex `/hooks`. Codex runs that hook at the first prompt
 of a thread, not at launch, so a Codex with no prompt yet has no mailbox. A thread that
@@ -125,9 +125,9 @@ These ran live on 2026-12-10:
 - macOS 27.2.1 on Apple silicon.
 - Herdr Core `hc` 0.1.23.
 - Claude Code 2.1.341.
-- Codex `codex-cli` 0.175.0, started with `--no-daemon`.
-- The tool installed with `uv tool install` from GitHub, and both plugins installed as this
-  README says.
+- Codex `codex-cli` 0.175.0 and 0.176.0, started with `--no-daemon`.
+- The tool installed with `uv tool install` from GitHub, the Claude Code plugin from GitHub,
+  and the Codex plugin from a clone of the repository.
 - Two Cores on one Mac, connected with `hc machine add --via`. Claude Code and Codex each
   took letters, and replies went both ways.
 
