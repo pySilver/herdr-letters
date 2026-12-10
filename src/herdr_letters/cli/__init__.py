@@ -93,6 +93,8 @@ ROOT = click.Group(
     help="Letters between coding agents in Herdr terminals. No letter types into a pane.",
     context_settings={"help_option_names": ["-h", "--help"]},
 )
+# The version of the installed package, from its metadata.
+click.version_option(package_name="herdr-letters")(ROOT)
 
 
 def main() -> None:
