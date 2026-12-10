@@ -2,7 +2,8 @@
 
 `Unanswered` is a tool or a mailbox that gave no usable answer. Two kinds of it are final for
 a waiter: `Moved` (the mailbox now belongs to another native session or process) and
-`Unbound` (no agent registered the mailbox). A waiter retries every other kind.
+`Unbound` (the caller is no agent with a mailbox). A waiter retries every other kind.
+`Vacant` is the recipient's side of `Unbound`: a sender can try again once an agent starts.
 `Refusal` is what the command line prints with exit 1.
 """
 
@@ -21,7 +22,11 @@ class Moved(Unanswered):
 
 
 class Unbound(Unanswered):
-    """No live agent registered this mailbox."""
+    """The caller is no agent with a mailbox: no agent runs it, or none has a mailbox here."""
+
+
+class Vacant(Unanswered):
+    """No agent in the addressed terminal has a mailbox."""
 
 
 class Forbidden(Unanswered):

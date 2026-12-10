@@ -43,8 +43,7 @@ PROFILE = frozenset(
 )
 
 
-def mark(key: str, expected: str, next_mark: str, before: state.Box | None) -> state.Box:
-    box = state.registered(before)
+def mark(key: str, expected: str, next_mark: str, box: state.Box) -> state.Box:
     note = state.found(box, key)
     if note.recipient != box.owner:
         raise Unanswered(TOOL, "the native receiver changed before the cue")

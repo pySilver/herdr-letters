@@ -9,7 +9,7 @@ import msgspec
 from herdr_letters import box as boxes
 from herdr_letters import seat as seats
 from herdr_letters.core import Machines, Status
-from herdr_letters.errors import Moved, Unanswered
+from herdr_letters.errors import Moved, Unanswered, Unbound
 from herdr_letters.wire import TOOL, Wire
 
 if TYPE_CHECKING:
@@ -50,11 +50,11 @@ class Service:
     def own(self) -> Target:
         name = self.environ.get("HC_TERMINAL_ID", "")
         if not PHYSICAL.fullmatch(name) or not self.environ.get("HC_TERMINAL_SOCKET"):
-            raise Unanswered(TOOL, "run the command in the owner's addressed Herdr terminal")
+            raise Unbound(TOOL, "this command runs outside a Herdr terminal, so it has no mailbox")
         return Target(self.core, name)
 
-    def slot(self, target: Target) -> boxes.Slot:
-        return boxes.Slot(self.wire, target.terminal, target.machine)
+    def slot(self, target: Target, *, own: bool = False) -> boxes.Slot:
+        return boxes.Slot(self.wire, target.terminal, target.machine, own=own)
 
     def live(self, target: Target) -> seats.Terminal:
         node = self.wire.call("terminal.get", {"terminal": target.address()}, seats.Terminal)
@@ -67,7 +67,7 @@ class Service:
 
     def reader(self) -> tuple[boxes.Slot, boxes.Box]:
         target = self.own()
-        slot = self.slot(target)
+        slot = self.slot(target, own=True)
         box = slot.box()
         if (box.owner.core, box.owner.terminal) != (target.core, target.terminal):
             raise Moved(TOOL, "the Core no longer owns this inbox")
@@ -78,7 +78,7 @@ class Service:
         target = self.own()
         address = boxes.Address(self.core, target.terminal, seats.canonical(native))
         update = partial(bound, self, target, address, harness)
-        return self.slot(target).update(update).owner
+        return self.slot(target, own=True).settle(update).owner
 
 
 def bound(

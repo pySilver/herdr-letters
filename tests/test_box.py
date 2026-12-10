@@ -1,11 +1,13 @@
 """The mailbox on a fake Core: the delivery key, the compare-and-set, and who keeps unread mail."""
 
+import json
 from uuid import uuid4
 
 import pytest
 
 from conftest import LOCAL, REMOTE, Clock, Cores, agent, board, registered
 from herdr_letters import box as state
+from herdr_letters import cli
 from herdr_letters import mailbox as mail
 from herdr_letters.errors import Unanswered
 
@@ -82,3 +84,20 @@ def test_a_clear_keeps_the_unread_letters_and_a_new_process_does_not_take_them(
     newer = registered(LOCAL, "t2")
     sent = lead.send("t2", "y" * 500, "new")
     assert [note.id for note in newer.read(0)] == [sent.id]
+
+
+def test_a_refusal_names_the_terminal_with_no_agent(
+    cores: Cores, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    shell = agent(LOCAL, "t1")
+    monkeypatch.setattr(mail, "Mailbox", lambda _environ: shell)
+    refusals = []
+    for _ in range(2):
+        assert cli.run(["send", "t2", "--text", "question"]) == 1
+        refusals.append(json.loads(capsys.readouterr().out)["refusal"])
+        shell.service.bind("claude", str(uuid4()))
+    # The sender's own terminal ends a waiter; the recipient's takes letters once its agent starts.
+    own, recipient = refusals
+    assert (own["code"], recipient["code"]) == ("letters-unbound", "letters")
+    assert "this terminal (t1)" in own["why"]
+    assert "terminal t2" in recipient["why"]

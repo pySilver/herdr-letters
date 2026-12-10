@@ -7,7 +7,7 @@ from uuid import UUID
 import msgspec
 import psutil
 
-from herdr_letters.errors import Moved, Unanswered
+from herdr_letters.errors import Moved, Unanswered, Unbound
 from herdr_letters.wire import TOOL
 
 if TYPE_CHECKING:
@@ -87,7 +87,9 @@ def caller(term: Terminal, harness: Harness, native: str) -> Binding:
 def from_ancestors(term: Terminal, harness: Harness, native: str) -> Binding:
     parents = psutil.Process().parents()
     proc = next((one for one in parents if interactive(one)), None)
-    if proc is not None and interactive(proc) == harness and top_level(proc, term):
+    if proc is None:
+        raise Unbound(TOOL, f"no agent runs this command in this terminal ({term.address})")
+    if interactive(proc) == harness and top_level(proc, term):
         return Binding(harness, canonical(native), proc.pid, proc.create_time())
     raise Unanswered(TOOL, "the calling harness is not the top-level agent in this terminal")
 

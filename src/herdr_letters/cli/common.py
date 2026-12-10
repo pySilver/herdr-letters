@@ -6,14 +6,15 @@ from typing import TYPE_CHECKING
 
 import click
 
-from herdr_letters.errors import Forbidden, Moved, Refusal, Unanswered, Unbound
+from herdr_letters.errors import Forbidden, Moved, Refusal, Unanswered, Unbound, Vacant
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from herdr_letters.mailbox import Mailbox
 
-# The refusal codes. A waiter ends on MOVED and UNBOUND and retries on LETTERS.
+# The refusal codes. A waiter ends on MOVED and UNBOUND and retries on LETTERS. UNBOUND is
+# the caller's own terminal; a recipient's terminal with no agent is LETTERS.
 LETTERS = "letters"
 MOVED = "letters-moved"
 UNBOUND = "letters-unbound"
@@ -43,8 +44,15 @@ def call[Outcome](act: Callable[[Mailbox], Outcome]) -> Outcome:
         raise Refusal(
             UNBOUND,
             str(error),
-            "start the agent in the Herdr terminal with the herdr-letters plugin, "
-            "or run `herdr-letters bind` from it",
+            "letters go from one agent to another: start Claude Code or Codex with the "
+            "herdr-letters plugin in a Herdr terminal, and ask that agent to send or read",
+        ) from error
+    except Vacant as error:
+        raise Refusal(
+            LETTERS,
+            str(error),
+            "start Claude Code or Codex with the herdr-letters plugin in that terminal, "
+            "then try again",
         ) from error
     except (OSError, UnicodeError, Unanswered) as error:
         raise Refusal(LETTERS, str(error), FIX) from error

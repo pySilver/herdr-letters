@@ -14,7 +14,7 @@ from uuid import uuid4
 import msgspec
 from msgspec.structs import replace
 
-from herdr_letters.errors import Moved, Unanswered, Unbound
+from herdr_letters.errors import Moved, Unanswered, Unbound, Vacant
 from herdr_letters.seat import Binding
 from herdr_letters.wire import TOOL, Conflict
 
@@ -97,9 +97,13 @@ def document(terminal: str) -> str:
 
 
 class Slot:
-    def __init__(self, wire: Wire, terminal: str, machine: str | None) -> None:
+    """The mailbox of one terminal. `own` when it is the caller's: a refusal says whose."""
+
+    def __init__(self, wire: Wire, terminal: str, machine: str | None, *, own: bool) -> None:
         self.wire = wire
         self.name = document(terminal)
+        self.address = f"{machine}/{terminal}" if machine else terminal
+        self.own = own
         self.arguments: dict[str, object] = {"name": self.name}
         if machine:
             self.arguments["on"] = machine
@@ -108,9 +112,28 @@ class Slot:
         return self.wire.call("doc.get", self.arguments, Document)
 
     def box(self) -> Box:
-        return registered(self.read().stored)
+        return self.held(self.read().stored)
 
-    def update(self, change: Callable[[Box | None], Box]) -> Box:
+    def held(self, box: Box | None) -> Box:
+        """The mailbox an agent holds. With none, the caller's own terminal is final for a
+        waiter; a recipient's terminal can take letters once its agent starts."""
+        if box is not None:
+            return box
+        started = "the herdr-letters plugin gives one to Claude Code or Codex when its session"
+        if self.own:
+            raise Unbound(
+                TOOL,
+                f"no agent in this terminal ({self.address}) has a mailbox; {started} starts here",
+            )
+        raise Vacant(
+            TOOL, f"no agent in terminal {self.address} has a mailbox; {started} starts there"
+        )
+
+    def update(self, change: Callable[[Box], Box]) -> Box:
+        """`settle` the mailbox an agent holds."""
+        return self.settle(lambda before: change(self.held(before)))
+
+    def settle(self, change: Callable[[Box | None], Box]) -> Box:
         """Drop the receipts acknowledged before `RETAIN`, then apply `change`, in one write.
 
         One time for the whole update, so a retry after a lost reply sees the same result."""
@@ -158,12 +181,6 @@ def pruned(change: Callable[[Box | None], Box], at: float, before: Box | None) -
     return change(before)
 
 
-def registered(box: Box | None) -> Box:
-    if box is None:
-        raise Unbound(TOOL, "no live harness registered this mailbox")
-    return box
-
-
 def matching(box: Box, key: str) -> Letter | None:
     for letter in box.letters:
         if letter.id == key:
@@ -198,8 +215,7 @@ def letter(sender: Address, recipient: Address, draft: Draft) -> Letter:
     )
 
 
-def append(note: Letter, before: Box | None) -> Box:
-    box = registered(before)
+def append(note: Letter, box: Box) -> Box:
     if box.owner != note.recipient:
         raise Unanswered(TOOL, "the recipient changed native sessions")
     previous = matching(box, note.id)
@@ -212,8 +228,7 @@ def append(note: Letter, before: Box | None) -> Box:
     return box
 
 
-def acknowledge(owner: Address, keys: tuple[str, ...], before: Box | None) -> Box:
-    box = registered(before)
+def acknowledge(owner: Address, keys: tuple[str, ...], box: Box) -> Box:
     if box.owner != owner:
         raise Moved(TOOL, "the active mailbox changed before acknowledgment")
     for key in keys:
