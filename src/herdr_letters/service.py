@@ -5,7 +5,6 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 import msgspec
-from msgspec.structs import replace
 
 from herdr_letters import box as boxes
 from herdr_letters import seat as seats
@@ -92,5 +91,5 @@ def bound(
     binding = seats.caller(service.live(target), harness, address.native)
     if previous is None:
         return boxes.Box(address, binding)
-    # A previous process may not rebind the mailbox after another native agent took it.
-    return replace(previous, owner=address, binding=binding)
+    # The same agent process keeps its unread letters; another process does not take them.
+    return boxes.rebound(previous, address, binding)

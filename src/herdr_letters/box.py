@@ -190,3 +190,25 @@ def acknowledge(owner: Address, keys: tuple[str, ...], before: Box | None) -> Bo
             replace(note, body=None) if note.id in keys else note for note in box.letters
         ),
     )
+
+
+def rebound(previous: Box, owner: Address, binding: Binding) -> Box:
+    """Give the mailbox to `owner`. The same agent process keeps its unread letters.
+
+    `/clear` in Claude Code and `/new` in Codex start a new native session in the same
+    process. Its unread letters go to the new session, with no cue on record, so that the
+    next wake names them again. A new process, or another harness, does not take them."""
+    same = (previous.binding.harness, previous.binding.pid, previous.binding.born) == (
+        binding.harness,
+        binding.pid,
+        binding.born,
+    )
+    if not same or previous.owner == owner:
+        return replace(previous, owner=owner, binding=binding)
+    letters = tuple(
+        replace(note, recipient=owner, cue="")
+        if note.body is not None and note.recipient == previous.owner
+        else note
+        for note in previous.letters
+    )
+    return Box(owner, binding, letters)

@@ -160,6 +160,30 @@ def test_a_new_native_session_cannot_read_reply_or_confirm_old_mail(
         lead.send("t2", "first", "delivery")
 
 
+def test_a_cleared_session_keeps_its_unread_letters(cores: Cores) -> None:
+    """/clear starts a new native session in the same process. Its unread letters follow."""
+    lead = registered(LOCAL, "t1")
+    agent = registered(LOCAL, "t2")
+    before = agent.service.reader()[1].owner.native
+    unread = lead.send("t2", "before the clear", "unread")
+    done = lead.send("t2", "already read", "done")
+    agent.ack((done.id,))
+    after = str(uuid4())
+    cores.pids[after] = cores.pids[before]
+    cleared = box(LOCAL, "t2", after)
+    cleared.service.bind("claude", after)
+    assert [note.id for note in cleared.read(0)] == [unread.id]
+    assert lead.send("t2", "before the clear", "unread").id == unread.id
+    answer = cleared.reply(unread.id, "answer", "answer")
+    assert [note.id for note in lead.read(0)] == [answer.id]
+    with pytest.raises(Unanswered, match="stale mailbox"):
+        box(LOCAL, "t2", before).read(0)
+    lead.send("t2", "for the cleared session", "later")
+    assert registered(LOCAL, "t2").read(0) == ()
+    with pytest.raises(Unanswered, match="stale mailbox"):
+        cleared.read(0)
+
+
 def test_a_full_core_document_keeps_the_mail_already_there(
     cores: Cores, monkeypatch: pytest.MonkeyPatch
 ) -> None:

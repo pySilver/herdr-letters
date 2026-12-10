@@ -40,18 +40,24 @@ CUE = (
 
 
 def answer(environ: Mapping[str, str]) -> str:
-    """A single waiter holds each native session's place between its hooks."""
+    """The cue, or nothing. A start forgets which letters an earlier cue named."""
     found = raw.event()
     own = command.native(found, environ)
     hook = raw.text(found, "hook_event_name")
     if own is None or hook not in {"SessionStart", "Stop"}:
         return ""
-    if hook == "SessionStart" and not command.bind(own, "claude"):
+    start = hook == "SessionStart"
+    if start and not command.bind(own, "claude"):
         return ""
-    resume = raw.text(found, "source") in STARTS
+    blocking = raw.text(found, "source") in STARTS
     with open_stamp(own) as stamp:
-        fcntl.flock(stamp, fcntl.LOCK_EX if resume else fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return watch(own, stamp, fresh=resume)
+        try:
+            fcntl.flock(stamp, fcntl.LOCK_EX if blocking else fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            # Another waiter holds this session's place. A start after /clear or /compact
+            # still names the letters that wait, or nothing would name them again.
+            return CUE if start and waiting(own) else ""
+        return watch(own, stamp, fresh=start)
 
 
 def open_stamp(environ: Mapping[str, str]) -> io.FileIO:
@@ -71,6 +77,13 @@ def ids(reply: raw.Event) -> set[str] | None:
         return None
     named = [row.get("id") for row in rows if isinstance(row, dict)]
     return {name for name in named if isinstance(name, str) and name}
+
+
+def waiting(environ: Mapping[str, str]) -> bool:
+    try:
+        return bool(ids(command.response(environ, "read")))
+    except command.Ended:
+        return False
 
 
 def connected(parent: int) -> bool:
@@ -126,8 +139,8 @@ def watch(environ: Mapping[str, str], stamp: io.FileIO, *, fresh: bool) -> str:
 def remembered(
     environ: Mapping[str, str], stamp: io.FileIO, parent: int, *, fresh: bool
 ) -> set[str] | None:
-    """The pending letters an earlier cue named; none after a startup or a resume. None when
-    the session ended before a read succeeded."""
+    """The pending letters an earlier cue named; none after a start. None when the session
+    ended before a read succeeded."""
     delay = FIRST_RETRY
     while connected(parent):
         pending = ids(command.response(environ, "read"))

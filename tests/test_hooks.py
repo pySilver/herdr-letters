@@ -10,8 +10,15 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+import pytest
+
+from herdr_letters.hook.codex import CONTEXT
 from herdr_letters.hook.wake import CUE
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 ROOT = Path(__file__).parent.parent
 LETTER = '{"ok":true,"result":{"messages":[{"id":"sample"}]}}'
@@ -204,12 +211,72 @@ def test_a_mailbox_that_moved_ends_the_waiter(tmp_path: Path) -> None:
     assert stand.lines() == ["native:read"]
 
 
-def test_the_codex_start_binds_its_thread(tmp_path: Path) -> None:
+# Defect (b): after /clear, a letter an earlier cue named stayed hidden. The stand-in
+# refuses a read that skips the letter, so only a fresh read can wake the session.
+def test_a_start_after_clear_cues_at_once_for_a_letter_an_earlier_cue_named(
+    tmp_path: Path,
+) -> None:
+    stand = Stand(tmp_path, ORDINARY)
+    line = manifest_line("SessionStart")
+    assert woke(stand.hooked(line, start("startup")))
+    assert woke(stand.hooked(line, start("clear")))
+    assert stand.lines()[-3:] == [
+        "native:bind claude native",
+        "native:read",
+        "native:read --wait --timeout 120",
+    ]
+
+
+HELD = f"""case "$1" in
+  bind) echo '{BOUND}' ;;
+  read) case "$*" in
+    *--wait*)
+      while [ ! -f release ]; do sleep 0.1; done
+      echo '{MOVED}'; exit 1 ;;
+    *) echo '{LETTER}' ;;
+  esac ;;
+esac"""
+
+
+@pytest.fixture
+def waiter(tmp_path: Path) -> Iterator[tuple[Stand, subprocess.Popen[bytes]]]:
+    """A Stop waiter that holds its session's place until the test releases it."""
+    stand = Stand(tmp_path, HELD)
+    child = stand.launched(manifest_line("Stop"), stop())
+    deadline = time.monotonic() + 20
+    while "native:read --wait" not in " ".join(stand.lines()):
+        assert time.monotonic() < deadline, "the waiter never started its wait"
+        time.sleep(0.05)
+    yield stand, child
+    (tmp_path / "release").touch()
+    child.communicate(timeout=30)
+
+
+def test_a_start_cues_while_an_earlier_waiter_holds_the_place(
+    waiter: tuple[Stand, subprocess.Popen[bytes]],
+) -> None:
+    stand, child = waiter
+    assert woke(stand.hooked(manifest_line("SessionStart"), start("clear")))
+    assert child.poll() is None
+    assert not woke(stand.hooked(manifest_line("Stop"), stop()))
+
+
+def test_the_codex_start_binds_its_thread_and_names_waiting_letters(
+    tmp_path: Path,
+) -> None:
     stand = Stand(tmp_path, ORDINARY)
     event = {**start("startup", "codex-thread")}
     result = stand.hooked(manifest_line("SessionStart", "codex"), event)
+    assert result.returncode == 0
+    said = json.loads(result.stdout)["hookSpecificOutput"]
+    assert said == {"hookEventName": "SessionStart", "additionalContext": CONTEXT}
+    assert stand.lines() == ["codex-thread:bind codex codex-thread", "codex-thread:read"]
+
+
+def test_the_codex_start_says_nothing_when_no_letter_waits(tmp_path: Path) -> None:
+    stand = Stand(tmp_path, f"echo '{EMPTY}'")
+    result = stand.hooked(manifest_line("SessionStart", "codex"), start("startup"))
     assert (result.returncode, result.stdout, result.stderr) == (0, b"", b"")
-    assert stand.lines() == ["codex-thread:bind codex codex-thread"]
 
 
 def test_the_state_folder_is_private(tmp_path: Path) -> None:
