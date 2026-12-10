@@ -114,7 +114,9 @@ Only the owner can read the folder (mode `0700`).
   process in the same terminal does not get the letters of the previous process: the
   unread ones leave the mailbox.
 - After `/new` in Codex, the hook tells the new thread about waiting letters at its
-  next turn. Codex does not start a turn for them. This path has no live Codex trial.
+  next turn. Codex does not start a turn for them. A letter whose wake runs while `/new`
+  lands is one of them: its `codex queue` goes to the old thread, and the sender's receipt
+  still says `queued`. This path has no live Codex trial.
 - A Codex wake on a connected Core runs `herdr-letters cue` there through `hc exec`.
   That machine needs `herdr-letters` on its `PATH`.
 - The mailbox of one terminal holds 1 MiB. Unread letters stay until acknowledged. An

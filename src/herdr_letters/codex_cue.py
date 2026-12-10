@@ -4,6 +4,10 @@ A failure before the queue, or an error exit of `codex queue`, clears the cue's 
 next cue tries again: a lost wake costs more than a repeated one, as the agent acknowledges
 a letter once. A timeout keeps the mark, as the queue may hold the letter already, and the
 native queue has no idempotency key; Codex `/new` then names the letter to the new thread.
+
+A `/new` between the claim and `codex queue` sends the queue to the old thread. The new
+thread's SessionStart hook moves the letter to it with no mark, before or after the last
+mark: the sender still reads `queued`, and the hook names the letter at the next turn.
 """
 
 import subprocess
