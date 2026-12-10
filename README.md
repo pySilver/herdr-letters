@@ -1,14 +1,12 @@
 # herdr-letters
 
-herdr-letters sends letters between coding agents that run in Herdr terminals. Claude
-Code and Codex can send letters to each other. The letters stay in Herdr Core until the
-recipient acknowledges them.
+herdr-letters sends letters between coding agents that run in Herdr terminals. The letters
+stay in Herdr Core.
 
 ## The input-box rule
 
-A letter never uses an agent's input box. The tool types nothing into a pane. When you
-type in a session, letters still arrive. Your draft stays in the input box, and the
-draft does not stop a delivery.
+A letter never uses an agent's input box. The tool types nothing into a pane. Letters
+arrive while you type, and your draft stays in the input box.
 
 - Claude Code wakes through an `asyncRewake` hook. The hook exits 2 with a cue on
   stderr, and Claude Code starts a turn.
@@ -36,8 +34,8 @@ In Claude Code, run these two commands:
 /plugin install herdr-letters@herdr-letters
 ```
 
-The plugin adds a hook on `SessionStart` and on `Stop`. The hook binds the session and
-waits for letters. It does not read `PATH`. It runs the first app that it finds:
+The plugin adds a hook on `SessionStart` and on `Stop`. The hook does not read `PATH`.
+It runs the first app that it finds:
 
 1. `$HERDR_LETTERS_BIN`, when it is an absolute path.
 2. `/opt/homebrew/bin/herdr-letters`.
@@ -55,16 +53,14 @@ codex plugin marketplace add /path/to/herdr-letters
 codex plugin add herdr-letters@herdr-letters
 ```
 
-Open `/hooks` in Codex and review the `SessionStart` hook, which binds the thread. The MCP
-server `herdr_letters` runs `herdr-letters mcp`. It gives Codex
-four tools: `send`, `read`, `ack` and `reply`. To let Codex use a tool unattended,
-select **Always allow** for that tool one time.
+Review the `SessionStart` hook in Codex `/hooks`. The MCP server `herdr_letters` gives
+Codex four tools: `send`, `read`, `ack` and `reply`. For unattended use, select
+**Always allow** for each tool one time.
 
 ## Commands
 
 Each command prints one JSON document. Exit 0 is a success. Exit 1 is a refusal with a
-`code`, a `why` and a `fix`. Exit 3 is a fault, and its traceback goes to the log.
-Exit 2 is a wrong command line.
+`code`, a `why` and a `fix`. Exit 3 is a fault. Exit 2 is a wrong command line.
 
 | Command | What it does |
 | --- | --- |
@@ -73,7 +69,7 @@ Exit 2 is a wrong command line.
 | `herdr-letters read --wait --timeout 60` | Waits for a letter, for 60 seconds at most. |
 | `herdr-letters ack ID` | Acknowledges a letter after you read it. |
 | `herdr-letters reply ID --text "ANSWER"` | Replies to the sender of letter `ID`. |
-| `herdr-letters bind claude UUID` | Binds the agent to its native session. The hooks do this. |
+| `herdr-letters bind claude UUID` | Binds the agent to its session. The hooks do this. |
 | `herdr-letters mcp` | Serves the Codex tools over MCP on stdio. |
 | `herdr-letters hook wake` | The Claude Code hook. An agent runs it, not a person. |
 
@@ -93,8 +89,8 @@ Use `hc ls --json` in a Herdr terminal to find the address of the other terminal
 
 ## Where state lives
 
-The letters live in Herdr Core, one document for each terminal (`herdr-letters-t7`).
-The tool keeps a private folder for its wake cursors and its fault log:
+Herdr Core keeps one document for each terminal (`herdr-letters-t7`). The tool keeps a
+private folder for its wake cursors and its fault log:
 
 - `$HERDR_LETTERS_HOME`, when it is an absolute path.
 - `~/Library/Application Support/herdr-letters` on macOS.
@@ -112,8 +108,10 @@ Only the owner can read the folder (mode `0700`).
   next turn. Codex does not start a turn for them. This path has no live Codex trial.
 - A Codex wake on a connected Core runs `herdr-letters cue` there through `hc exec`.
   That machine needs `herdr-letters` on its `PATH`.
-- The mailbox of one terminal holds 1 MiB at most. Acknowledge letters to free space.
-- If a Core loses its documents, the waiter stops. The next session start binds again.
+- The mailbox of one terminal holds 1 MiB. Unread letters stay until acknowledged. An
+  acknowledged letter keeps its receipt for 24 hours, so a retry with its delivery key
+  gives the same letter. Then the next write drops it.
+- If a Core loses its documents, the next turn binds the session again.
 - Only a program outside the terminals, such as Lem's board server, can send as the
   system. Any process of the user can still write the Core document.
 

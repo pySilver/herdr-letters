@@ -1,5 +1,13 @@
-"""A mailbox is one versioned document on the recipient's Core. Acknowledgment drops the body."""
+"""A mailbox is one versioned document on the recipient's Core. Acknowledgment drops the body.
 
+An acknowledged receipt stays for `RETAIN` seconds after its acknowledgment, then the next
+write drops it. The receipt is what makes a resend with the same delivery key give the same
+letter, and a sender retries within seconds or minutes of a lost reply. A resend after
+`RETAIN` delivers the letter again.
+"""
+
+import time
+from functools import partial
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
@@ -17,6 +25,15 @@ if TYPE_CHECKING:
 
 
 DOCUMENT_LIMIT = 1024 * 1024  # doc.set, Herdr Core 0.1.23.
+# How long an acknowledged receipt keeps its dedupe. A guess with a wide margin over a retry:
+# Lem's board marks a notice as sent right after its send.
+RETAIN = 24 * 3600
+
+
+def now() -> float:
+    return time.time()
+
+
 # The sender of a notice that is no agent's, such as a board's. No Core terminal has this name.
 SYSTEM = "system"
 
@@ -48,6 +65,8 @@ class Letter(msgspec.Struct, frozen=True):
     body: str | None
     cue: str = ""
     lane: str = "agent"
+    # When the recipient acknowledged it, in seconds since the epoch; 0 while it waits.
+    acked: float = 0.0
 
 
 class Draft(msgspec.Struct, frozen=True):
@@ -92,6 +111,10 @@ class Slot:
         return registered(self.read().stored)
 
     def update(self, change: Callable[[Box | None], Box]) -> Box:
+        """Apply `change`, and drop the receipts acknowledged before `RETAIN`, in one write.
+
+        One time for the whole update, so a retry after a lost reply sees the same result."""
+        change = partial(pruned, change, now())
         current = self.read()
         while True:
             try:
@@ -121,6 +144,14 @@ class Slot:
             )
         arguments = {**self.arguments, "version": version, "value": after}
         self.wire.call("doc.set", arguments, Revision)
+
+
+def pruned(change: Callable[[Box | None], Box], at: float, before: Box | None) -> Box:
+    after = change(before)
+    kept = tuple(
+        note for note in after.letters if note.body is not None or at - note.acked < RETAIN
+    )
+    return after if kept == after.letters else replace(after, letters=kept)
 
 
 def registered(box: Box | None) -> Box:
@@ -187,7 +218,10 @@ def acknowledge(owner: Address, keys: tuple[str, ...], before: Box | None) -> Bo
     return replace(
         box,
         letters=tuple(
-            replace(note, body=None) if note.id in keys else note for note in box.letters
+            replace(note, body=None, acked=now())
+            if note.id in keys and note.body is not None
+            else note
+            for note in box.letters
         ),
     )
 

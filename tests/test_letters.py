@@ -212,6 +212,50 @@ def test_an_agent_in_a_terminal_cannot_send_as_the_system(
     assert registered(LOCAL, "t2").read(0) == ()
 
 
+class Clock:
+    def __init__(self) -> None:
+        self.at = 1_000_000.0
+
+    def __call__(self) -> float:
+        return self.at
+
+
+def test_an_acknowledged_receipt_keeps_its_dedupe_for_a_day_then_leaves(
+    cores: Cores, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = Clock()
+    monkeypatch.setattr(state, "now", clock, raising=False)
+    lead = registered(LOCAL, "t1")
+    reviewer = registered(LOCAL, "t2")
+    first = lead.send("t2", "question", "first")
+    reviewer.ack((first.id,))
+    clock.at += 23 * 3600
+    again = lead.send("t2", "question", "first")
+    assert again.id == first.id
+    assert not again.pending
+    assert reviewer.read(0) == ()
+    clock.at += 2 * 3600
+    lead.send("t2", "a later letter", "later")
+    stored = cores.records[(LOCAL, state.document("t2"))].stored
+    assert stored is not None
+    assert first.id not in {note.id for note in stored.letters}
+
+
+def test_acknowledged_receipts_do_not_fill_the_mailbox(
+    cores: Cores, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = Clock()
+    monkeypatch.setattr(state, "now", clock, raising=False)
+    monkeypatch.setattr(state, "DOCUMENT_LIMIT", 3000)
+    lead = registered(LOCAL, "t1")
+    reviewer = registered(LOCAL, "t2")
+    for number in range(20):
+        sent = lead.send("t2", f"letter {number}", str(number))
+        reviewer.ack((sent.id,))
+        clock.at += 25 * 3600
+    assert reviewer.read(0) == ()
+
+
 def test_a_full_core_document_keeps_the_mail_already_there(
     cores: Cores, monkeypatch: pytest.MonkeyPatch
 ) -> None:
