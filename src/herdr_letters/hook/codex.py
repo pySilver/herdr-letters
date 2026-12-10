@@ -27,9 +27,9 @@ def answer(environ: Mapping[str, str]) -> str:
     own = command.native(found, environ)
     if own is None or raw.text(found, "hook_event_name") != "SessionStart":
         return ""
-    if not command.bind(own, "codex"):
-        return ""
     try:
+        if not command.bind(own, "codex"):
+            return ""
         unread = command.response(own, "read").get("messages")
     except command.Ended:
         return ""

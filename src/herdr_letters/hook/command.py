@@ -74,8 +74,6 @@ def response(environ: Mapping[str, str], *words: str, timeout: int = 10) -> raw.
 
 
 def bind(environ: Mapping[str, str], agent: str) -> bool:
-    """The CLI checks the foreground program before it associates the native id."""
-    try:
-        return bool(response(environ, "bind", agent, environ[NATIVE]))
-    except Ended:
-        return False
+    """The CLI checks the foreground program before it associates the native id. False for
+    a failure a later call may not meet; Ended for a final refusal."""
+    return bool(response(environ, "bind", agent, environ[NATIVE]))

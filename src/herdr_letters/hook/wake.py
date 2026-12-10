@@ -4,6 +4,11 @@ The hook runs on SessionStart and on Stop. It waits on Core for a letter, then e
 the cue on stderr: Claude Code starts a turn and never touches the input box. One waiter
 holds each native session's place. A failed call does not end it: it retries with a bounded
 backoff until its Claude session ends, or until the mailbox is no longer this session's.
+
+A bind that fails is retried the same way. A Stop that finds its session unbound, or bound
+to an older session of the same Claude process, binds it first. Each start records its
+native session for its Claude process, so the Stop of an older session never takes the
+mailbox back from a newer one.
 """
 
 import fcntl
@@ -13,6 +18,8 @@ import os
 import select
 import time
 from typing import TYPE_CHECKING
+
+import psutil
 
 from herdr_letters import home
 from herdr_letters.hook import command, raw
@@ -47,8 +54,11 @@ def answer(environ: Mapping[str, str]) -> str:
     if own is None or hook not in {"SessionStart", "Stop"}:
         return ""
     start = hook == "SessionStart"
-    if start and not command.bind(own, "claude"):
-        return ""
+    parent = os.getppid()
+    if start:
+        record(own, parent)
+        if not bound(own, parent):
+            return ""
     blocking = raw.text(found, "source") in STARTS
     with open_stamp(own) as stamp:
         try:
@@ -57,7 +67,7 @@ def answer(environ: Mapping[str, str]) -> str:
             # Another waiter holds this session's place. A start after /clear or /compact
             # still names the letters that wait, or nothing would name them again.
             return CUE if start and waiting(own) else ""
-        return watch(own, stamp, fresh=start)
+        return watch(own, stamp, parent, fresh=start)
 
 
 def open_stamp(environ: Mapping[str, str]) -> io.FileIO:
@@ -102,37 +112,88 @@ def pause(parent: int, seconds: float) -> float:
     return min(seconds * 2, LAST_RETRY)
 
 
-def watch(environ: Mapping[str, str], stamp: io.FileIO, *, fresh: bool) -> str:
-    """Rearm on Stop without waking twice for a letter that still awaits acknowledgment."""
-    parent = os.getppid()
+def latest(environ: Mapping[str, str], parent: int) -> str:
+    """The file that names the newest native session of the Claude process `parent`."""
+    born = int(psutil.Process(parent).create_time() * 1000)
+    return f"{home.folder(environ, 'sessions')}/{parent}-{born}"
+
+
+def record(environ: Mapping[str, str], parent: int) -> None:
+    """Name this start's native session as the newest of its Claude process."""
+    descriptor = os.open(
+        latest(environ, parent), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, PRIVATE
+    )
+    with io.FileIO(descriptor, "w") as stream:
+        stream.write(environ[NATIVE].encode())
+
+
+def newest(environ: Mapping[str, str], parent: int) -> bool:
+    """Whether this hook's session is the newest one its Claude process started."""
     try:
-        seen = remembered(environ, stamp, parent, fresh=fresh)
-        if seen is None:
-            return ""
-        skipped = [word for key in sorted(seen) for word in ("--skip-id", key)]
-        delay = FIRST_RETRY
-        while connected(parent):
-            reply = command.response(
-                environ,
-                "read",
-                "--wait",
-                "--timeout",
-                str(WAIT),
-                *skipped,
-                timeout=WAIT + 10,
-            )
-            arrived = ids(reply)
-            if arrived is None:
-                delay = pause(parent, delay)
-                continue
-            delay = FIRST_RETRY
-            if arrived and connected(parent):
-                stamp.seek(0)
-                stamp.write("\n".join(sorted(seen | arrived)).encode())
-                stamp.truncate()
-                return CUE
+        with io.FileIO(latest(environ, parent)) as stream:
+            named = stream.readall().decode()
+    except FileNotFoundError:
+        return True
+    return named == environ[NATIVE]
+
+
+def bound(environ: Mapping[str, str], parent: int) -> bool:
+    """Bind the session, retrying a failed call while it lives and stays the newest."""
+    delay = FIRST_RETRY
+    while connected(parent) and newest(environ, parent):
+        try:
+            if command.bind(environ, "claude"):
+                return True
+        except command.Ended:
+            return False
+        delay = pause(parent, delay)
+    return False
+
+
+def watch(environ: Mapping[str, str], stamp: io.FileIO, parent: int, *, fresh: bool) -> str:
+    """Wait as `waited` does. When the mailbox is not this session's, bind it once, if this
+    is the newest session of its Claude process, and wait again."""
+    try:
+        return waited(environ, stamp, parent, fresh=fresh)
+    except command.Ended:
+        pass
+    if not bound(environ, parent):
+        return ""
+    try:
+        return waited(environ, stamp, parent, fresh=fresh)
     except command.Ended:
         return ""
+
+
+def waited(environ: Mapping[str, str], stamp: io.FileIO, parent: int, *, fresh: bool) -> str:
+    """Rearm on Stop without waking twice for a letter that still awaits acknowledgment.
+
+    Ended when the mailbox is no longer this session's."""
+    seen = remembered(environ, stamp, parent, fresh=fresh)
+    if seen is None:
+        return ""
+    skipped = [word for key in sorted(seen) for word in ("--skip-id", key)]
+    delay = FIRST_RETRY
+    while connected(parent):
+        reply = command.response(
+            environ,
+            "read",
+            "--wait",
+            "--timeout",
+            str(WAIT),
+            *skipped,
+            timeout=WAIT + 10,
+        )
+        arrived = ids(reply)
+        if arrived is None:
+            delay = pause(parent, delay)
+            continue
+        delay = FIRST_RETRY
+        if arrived and connected(parent):
+            stamp.seek(0)
+            stamp.write("\n".join(sorted(seen | arrived)).encode())
+            stamp.truncate()
+            return CUE
     return ""
 
 
@@ -147,6 +208,7 @@ def remembered(
         if pending is not None:
             if fresh:
                 return set()
+            stamp.seek(0)
             return pending.intersection(stamp.readall().decode().splitlines())
         delay = pause(parent, delay)
     return None

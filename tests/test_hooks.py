@@ -25,6 +25,8 @@ LETTER = '{"ok":true,"result":{"messages":[{"id":"sample"}]}}'
 EMPTY = '{"ok":true,"result":{"messages":[]}}'
 BOUND = '{"ok":true,"result":{"core":"c","terminal":"t7","native":"n"}}'
 MOVED = '{"ok":false,"refusal":{"code":"letters-moved","why":"stale","fix":"none"}}'
+UNBOUND = '{"ok":false,"refusal":{"code":"letters-unbound","why":"none","fix":"bind"}}'
+REFUSED = '{"ok":false,"refusal":{"code":"letters","why":"Core is down","fix":"wait"}}'
 FAILED = '{"ok":false,"fault":{"line":"Core restarted","log":""}}'
 
 
@@ -142,10 +144,14 @@ def test_only_new_unread_mail_wakes_the_bound_claude(tmp_path: Path) -> None:
         "native:read --wait --timeout 120",
         "native:read",
         "native:read --wait --timeout 120 --skip-id sample",
+        # The mailbox moved, and this is still the newest session: one bind, one more wait.
+        "native:bind claude native",
+        "native:read",
+        "native:read --wait --timeout 120 --skip-id sample",
     ]
     nested = {**start("startup"), "agent_id": "child"}
     assert not woke(stand.hooked(line, nested))
-    assert len(stand.lines()) == 5
+    assert len(stand.lines()) == 8
 
 
 def test_outside_herdr_or_with_no_app_the_hook_says_nothing(tmp_path: Path) -> None:
@@ -208,7 +214,7 @@ def test_the_first_read_is_retried_too(tmp_path: Path) -> None:
 def test_a_mailbox_that_moved_ends_the_waiter(tmp_path: Path) -> None:
     stand = Stand(tmp_path, f"echo '{MOVED}'; exit 1")
     assert not woke(stand.hooked(manifest_line("Stop"), stop()))
-    assert stand.lines() == ["native:read"]
+    assert stand.lines() == ["native:read", "native:bind claude native"]
 
 
 # Defect (b): after /clear, a letter an earlier cue named stayed hidden. The stand-in
@@ -259,6 +265,57 @@ def test_a_start_cues_while_an_earlier_waiter_holds_the_place(
     assert woke(stand.hooked(manifest_line("SessionStart"), start("clear")))
     assert child.poll() is None
     assert not woke(stand.hooked(manifest_line("Stop"), stop()))
+
+
+# A failed bind at a start was never retried, and a Stop never bound: one short Core
+# outage at a start left the session with no letters until its next start.
+BIND_FAILS_ONCE = f"""case "$1" in
+  bind) if [ -f failed-once ]; then touch bound; echo '{BOUND}'
+        else touch failed-once; echo '{REFUSED}'; exit 1; fi ;;
+  read) case "$*" in
+    *--skip-id*) echo '{MOVED}'; exit 1 ;;
+    *) echo '{LETTER}' ;;
+  esac ;;
+esac"""
+
+
+def test_a_failed_bind_at_a_start_is_retried(tmp_path: Path) -> None:
+    stand = Stand(tmp_path, BIND_FAILS_ONCE)
+    assert woke(stand.hooked(manifest_line("SessionStart"), start("clear")))
+    assert stand.lines() == [
+        "native:bind claude native",
+        "native:bind claude native",
+        "native:read",
+        "native:read --wait --timeout 120",
+    ]
+
+
+UNBOUND_UNTIL_BIND = f"""case "$1" in
+  bind) touch bound; echo '{BOUND}' ;;
+  read) if [ -f bound ]; then echo '{LETTER}'; else echo '{UNBOUND}'; exit 1; fi ;;
+esac"""
+
+
+def test_a_stop_binds_a_session_whose_start_bind_failed(tmp_path: Path) -> None:
+    stand = Stand(tmp_path, UNBOUND_UNTIL_BIND)
+    assert woke(stand.hooked(manifest_line("Stop"), stop()))
+    assert stand.lines() == [
+        "native:read",
+        "native:bind claude native",
+        "native:read",
+        "native:read --wait --timeout 120",
+    ]
+
+
+def test_a_stop_of_an_older_session_does_not_take_the_mailbox_back(
+    tmp_path: Path,
+) -> None:
+    stand = Stand(tmp_path, UNBOUND_UNTIL_BIND)
+    newer = start("clear", "newer")
+    stand.hooked(manifest_line("SessionStart"), newer)
+    (tmp_path / "bound").unlink()
+    assert not woke(stand.hooked(manifest_line("Stop"), stop("older")))
+    assert "older:bind claude older" not in stand.lines()
 
 
 def test_the_codex_start_binds_its_thread_and_names_waiting_letters(
