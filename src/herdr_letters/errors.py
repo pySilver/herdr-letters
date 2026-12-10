@@ -24,6 +24,10 @@ class Unbound(Unanswered):
     """No live agent registered this mailbox."""
 
 
+class Forbidden(Unanswered):
+    """A step this caller may not take, such as a system notice from inside a terminal."""
+
+
 class Refusal(Exception):
     """A step that may not run now: a short code, why, and the fix."""
 

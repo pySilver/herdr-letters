@@ -80,7 +80,8 @@ Exit 2 is a wrong command line.
 On `send` and `reply`, `--file FILE` sends the text of a file. Use `--delivery KEY` to
 retry a letter safely: the same key and text give the same letter.
 
-A letter cannot supply the owner's approval.
+A letter cannot supply the owner's approval. A letter carries no authority, whatever its
+sender: the trust boundary is the user account.
 
 ## Addresses
 
@@ -113,6 +114,8 @@ Only the owner can read the folder (mode `0700`).
   That machine needs `herdr-letters` on its `PATH`.
 - The mailbox of one terminal holds 1 MiB at most. Acknowledge letters to free space.
 - If a Core loses its documents, the waiter stops. The next session start binds again.
+- Only a program outside the terminals, such as Lem's board server, can send as the
+  system. Any process of the user can still write the Core document.
 
 ## License
 

@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import click
 
-from herdr_letters.errors import Moved, Refusal, Unanswered, Unbound
+from herdr_letters.errors import Forbidden, Moved, Refusal, Unanswered, Unbound
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 LETTERS = "letters"
 MOVED = "letters-moved"
 UNBOUND = "letters-unbound"
+FORBIDDEN = "letters-system"
 FIX = "the owner checks the named Core terminal and its active agent"
 
 
@@ -30,6 +31,13 @@ def call[Outcome](act: Callable[[Mailbox], Outcome]) -> Outcome:
             MOVED,
             str(error),
             "the session that owns this terminal's mailbox now reads its letters",
+        ) from error
+    except Forbidden as error:
+        raise Refusal(
+            FORBIDDEN,
+            str(error),
+            "send without --system; a program outside the terminals, such as Lem's board "
+            "server, sends system notices",
         ) from error
     except Unbound as error:
         raise Refusal(

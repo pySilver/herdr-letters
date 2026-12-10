@@ -9,7 +9,7 @@ from msgspec.structs import replace
 from herdr_letters import box as state
 from herdr_letters import channels as events
 from herdr_letters.core import CORE, output
-from herdr_letters.errors import Moved, Unanswered
+from herdr_letters.errors import Forbidden, Moved, Unanswered
 from herdr_letters.service import Service, Target
 from herdr_letters.wire import TOOL
 
@@ -142,10 +142,25 @@ class Cued(msgspec.Struct, frozen=True):
     status: str = msgspec.field(name="result", default="")
 
 
+# A process inside a Herdr terminal has one of these. Lem's board server drops both when it
+# detaches.
+TERMINAL = ("HC_TERMINAL_ID", "HC_TERMINAL_SOCKET")
+
+
 def sender_of(service: Service, *, system: bool) -> state.Address:
-    if system:
-        return state.Address(service.core, state.SYSTEM, "system")
-    return service.reader()[1].owner
+    """An agent sends as itself. Only a program outside the terminals sends as the system.
+
+    This keeps the forged notice more than one flag away for an agent. It is no full guard:
+    any process of the same user can also write the Core document."""
+    if not system:
+        return service.reader()[1].owner
+    if any(service.environ.get(name) for name in TERMINAL):
+        raise Forbidden(
+            TOOL,
+            "the system sender is for programs outside the Herdr terminals; "
+            "an agent in a terminal sends as itself",
+        )
+    return state.Address(service.core, state.SYSTEM, "system")
 
 
 def pending(

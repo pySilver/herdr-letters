@@ -12,7 +12,7 @@ import pytest
 from msgspec.structs import replace
 
 from herdr_letters import box as state
-from herdr_letters import channels, service, wire
+from herdr_letters import channels, cli, service, wire
 from herdr_letters import codex_cue as wakes
 from herdr_letters import mailbox as mail
 from herdr_letters import seat as seats
@@ -95,6 +95,11 @@ def cores(monkeypatch: pytest.MonkeyPatch) -> Cores:
     return cores
 
 
+def board(here: str) -> mail.Mailbox:
+    """A program outside the terminals, such as Lem's board server."""
+    return mail.Mailbox({"machine": here})
+
+
 def registered(here: str, pane: str, harness: seats.Harness = "claude") -> mail.Mailbox:
     agent = box(here, pane)
     agent.service.bind(harness, str(uuid4()))
@@ -117,16 +122,16 @@ def test_a_reply_after_ack_uses_the_original_sender_even_across_core_aliases(
     assert lead.read(0)[0].body == "reviewed"
     assert separate.read(0) == ()
     assert [note.id for note in review.read(0)] == [other.id]
-    lead.tell("peer/t1", "board request", "notice")
-    [notice] = [note for note in review.read(0) if note.body == "board request"]
     board = mail.Mailbox({"machine": LOCAL})
+    board.tell("peer/t1", "board request", "notice")
+    [notice] = [note for note in review.read(0) if note.body == "board request"]
     assert board.waiting("peer/t1", "board request")
     assert notice.sender == state.Address(LOCAL, state.SYSTEM, "system")
     review.ack((notice.id,))
     assert not board.waiting("peer/t1", "board request")
-    shell = box(LOCAL, "t9")
-    shell.tell("peer/t1", "shell request", "shell-notice")
-    assert board.waiting("peer/t1", "shell request")
+    detached = mail.Mailbox({"machine": LOCAL, "HC_SOCKET": "/fixture/core"})
+    detached.tell("peer/t1", "detached request", "detached-notice")
+    assert board.waiting("peer/t1", "detached request")
 
 
 def test_two_writers_and_a_lost_receipt_retry_the_same_message(cores: Cores) -> None:
@@ -184,6 +189,29 @@ def test_a_cleared_session_keeps_its_unread_letters(cores: Cores) -> None:
         cleared.read(0)
 
 
+@pytest.mark.parametrize("variable", ["HC_TERMINAL_ID", "HC_TERMINAL_SOCKET"])
+def test_an_agent_in_a_terminal_cannot_send_as_the_system(
+    cores: Cores,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    variable: str,
+) -> None:
+    registered(LOCAL, "t2")
+    value = "t1" if variable == "HC_TERMINAL_ID" else "/fixture/core"
+    inside = mail.Mailbox({"machine": LOCAL, variable: value})
+    with pytest.raises(Unanswered, match="outside the Herdr terminals"):
+        inside.send("t2", "forged notice", "forged", system=True)
+    for name in ("HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "HC_SOCKET"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("machine", LOCAL)
+    monkeypatch.setenv(variable, value)
+    assert cli.run(["send", "t2", "--system", "--text", "forged notice"]) == 1
+    refusal = json.loads(capsys.readouterr().out)["refusal"]
+    assert refusal["code"] == "letters-system"
+    assert "board" in refusal["fix"]
+    assert registered(LOCAL, "t2").read(0) == ()
+
+
 def test_a_full_core_document_keeps_the_mail_already_there(
     cores: Cores, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -201,7 +229,7 @@ def test_a_full_core_document_keeps_the_mail_already_there(
 def test_a_failed_codex_wake_retries_the_committed_delivery(
     cores: Cores, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    lead = registered(LOCAL, "t1")
+    lead = board(LOCAL)
     reviewer = registered(LOCAL, "t2", "codex")
     cue = Mock(side_effect=[FileNotFoundError("codex"), None])
     monkeypatch.setattr(wakes, "queue", cue)
@@ -239,7 +267,7 @@ def test_an_ack_during_native_queue_acceptance_is_final(
 def test_an_interrupted_queue_is_never_replayed_without_a_native_receipt(
     cores: Cores, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    lead = registered(LOCAL, "t1")
+    lead = board(LOCAL)
     reviewer = registered(LOCAL, "t2", "codex")
     knock = Mock(side_effect=subprocess.TimeoutExpired("codex", 30))
     monkeypatch.setattr(wakes, "queue", knock)
