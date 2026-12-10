@@ -4,7 +4,7 @@ from uuid import uuid4
 
 import pytest
 
-from conftest import LOCAL, REMOTE, Clock, Cores, agent, registered
+from conftest import LOCAL, REMOTE, Clock, Cores, agent, board, registered
 from herdr_letters import box as state
 from herdr_letters import mailbox as mail
 from herdr_letters.errors import Unanswered
@@ -16,11 +16,15 @@ def test_a_resend_with_a_delivery_key_gives_the_same_letter(
     clock = Clock(monkeypatch)
     lead = registered(LOCAL, "t1")
     review = registered(LOCAL, "t2")
+    notices = board(LOCAL)
     first = lead.send("t2", "question", "key")
     assert lead.send("t2", "question", "key") == first
+    notices.tell("t2", "a notice")
+    assert notices.waiting("t2", "a notice")
     with pytest.raises(Unanswered, match="different words"):
         lead.send("t2", "other words", "key")
-    review.ack((first.id,))
+    review.ack(tuple(note.id for note in review.read(0)))
+    assert not notices.waiting("t2", "a notice")
     clock.at += state.RETAIN - 3600
     again = lead.send("t2", "question", "key")
     assert (again.id, again.pending) == (first.id, False)
@@ -30,6 +34,8 @@ def test_a_resend_with_a_delivery_key_gives_the_same_letter(
     late = lead.send("t2", "question", "key")
     assert (late.id, late.pending) == (first.id, True)
     assert [note.body for note in review.read(0)] == ["question"]
+    # A notice whose receipt left the mailbox does not wait: a no, not a refusal.
+    assert not notices.waiting("t2", "a notice")
 
 
 def test_two_senders_at_once_lose_no_letter_and_a_lost_reply_writes_once(cores: Cores) -> None:

@@ -49,6 +49,10 @@ class Mailbox:
         self.send(session, line, delivery, system=True)
 
     def waiting(self, session: str, line: str) -> bool:
+        """Whether an unread system notice with these words waits for `session`'s agent.
+
+        No, too, when no receipt names the notice: never sent, or acknowledged and dropped
+        after `RETAIN`."""
         sender = sender_of(self.service, system=True)
         target = self.service.target(session)
         box = self.service.slot(target).box()
@@ -60,9 +64,7 @@ class Mailbox:
                 and note.signature == signature
             ):
                 return note.body is not None
-        raise Unanswered(
-            TOOL, "there is no receipt for the specified sender, recipient and message"
-        )
+        return False
 
     def read(
         self, seconds: float, skip: tuple[str, ...] = (), *, lane: str = "agent"
