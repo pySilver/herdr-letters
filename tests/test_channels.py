@@ -12,19 +12,22 @@ from herdr_letters.errors import Unanswered
 RECEIPT = b'{"result":{"subscribed":true}}\n'
 
 
-class Stream(io.FileIO):
-    """The read end of a pipe that records each line it gives in `log`."""
+class Lines(channels.Lines):
+    """The lines of a pipe, each one it gives recorded in `log`."""
 
     log: list[str]
 
-    def readline(self, size: int | None = -1) -> bytes:
-        self.log.append("line")
-        return super().readline(size)
+    def next(self, deadline: float) -> bytes | None:
+        line = super().next(deadline)
+        if line is not None:
+            self.log.append("line")
+        return line
 
 
 def waited(lines: bytes, *reads: tuple[str, ...], close: bool = False, wait: float = 30) -> list:
     log: list[str] = []
     outcomes = list(reads)
+    Lines.log = log
 
     def read() -> tuple[str, ...]:
         log.append("read")
@@ -34,8 +37,8 @@ def waited(lines: bytes, *reads: tuple[str, ...], close: bool = False, wait: flo
     os.write(into, lines)
     if close:
         os.close(into)
-    with Stream(out, "rb") as stream:
-        stream.log = log
+    with io.FileIO(out, "rb") as stream, pytest.MonkeyPatch.context() as patch:
+        patch.setattr(channels, "Lines", Lines)
         deadline = channels.time.monotonic() + wait
         try:
             got = channels.subscribed(stream, cast("channels.Read", read), deadline)
@@ -55,3 +58,10 @@ def test_a_letter_that_arrives_during_a_wait_is_not_missed() -> None:
     assert waited(b"", (), wait=0) == [(), "read"]
     with pytest.raises(Unanswered, match="closed"):
         waited(b"", close=True)
+
+
+def test_a_line_that_stalls_halfway_does_not_hold_the_wait_past_its_deadline() -> None:
+    start = channels.time.monotonic()
+    # Core sends the receipt and half of a change event, then nothing more.
+    assert waited(RECEIPT + b'{"method":"doc.', (), (), wait=0.2) == [(), "line", "read", "read"]
+    assert channels.time.monotonic() - start < 2

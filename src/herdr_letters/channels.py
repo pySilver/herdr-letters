@@ -1,5 +1,6 @@
 """A native Core subscription waits for mail without touching the terminal."""
 
+import os
 import selectors
 import subprocess
 import time
@@ -19,6 +20,9 @@ if TYPE_CHECKING:
     from herdr_letters.box import Letter
 
     type Read = Callable[[], tuple[Letter, ...]]
+
+# The most one read of the subscription takes from the pipe.
+CHUNK = 65536
 
 
 def until(environ: Mapping[str, str], name: str, read: Read, seconds: float) -> tuple[Letter, ...]:
@@ -54,20 +58,33 @@ def subscribe(stream: IO[bytes], name: str) -> None:
     stream.flush()
 
 
-def next_line(stream: IO[bytes], deadline: float) -> bytes | None:
-    with selectors.DefaultSelector() as selector:
-        selector.register(stream, selectors.EVENT_READ)
-        if not selector.select(max(0, deadline - time.monotonic())):
-            return None
-        line = stream.readline()
-    if not line:
-        raise Unanswered(TOOL, "Core closed the inbox subscription")
-    return line
+class Lines:
+    """The lines of a raw pipe. A read of a whole line blocks until its newline comes, so
+    this reads chunks with a select before each one, and keeps a part line for the next."""
+
+    def __init__(self, stream: IO[bytes]) -> None:
+        self.stream = stream
+        self.held = b""
+
+    def next(self, deadline: float) -> bytes | None:
+        """The next line, or None at the deadline."""
+        with selectors.DefaultSelector() as selector:
+            selector.register(self.stream, selectors.EVENT_READ)
+            while b"\n" not in self.held:
+                if not selector.select(max(0, deadline - time.monotonic())):
+                    return None
+                chunk = os.read(self.stream.fileno(), CHUNK)
+                if not chunk:
+                    raise Unanswered(TOOL, "Core closed the inbox subscription")
+                self.held += chunk
+        line, _, self.held = self.held.partition(b"\n")
+        return line
 
 
 def subscribed(stream: IO[bytes], read: Read, deadline: float) -> tuple[Letter, ...]:
     """The subscription receipt comes before the second read, so no change can get lost."""
-    receipt = next_line(stream, deadline)
+    lines = Lines(stream)
+    receipt = lines.next(deadline)
     if receipt is None:
         return read()
     if bytes(msgspec.json.decode(receipt, type=Reply).body) == b"null":
@@ -76,5 +93,5 @@ def subscribed(stream: IO[bytes], read: Read, deadline: float) -> tuple[Letter, 
         pending = read()
         if pending or time.monotonic() >= deadline:
             return pending
-        if next_line(stream, deadline) is None:
+        if lines.next(deadline) is None:
             return read()
