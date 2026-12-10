@@ -14,7 +14,9 @@ from herdr_letters.errors import Unanswered
     ("failure", "said", "retried"),
     [
         (OSError("no codex"), "could not start", True),
-        (subprocess.TimeoutExpired("codex", 30), "unconfirmed", False),
+        # An error exit queued nothing: a repeated wake costs less than a lost one.
+        (subprocess.CalledProcessError(1, "codex"), "refused the queue", True),
+        (subprocess.TimeoutExpired("codex", 30), "unconfirmed.*/new", False),
     ],
 )
 def test_codex_gets_one_queue_call_for_each_letter(

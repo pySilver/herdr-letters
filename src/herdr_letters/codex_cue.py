@@ -1,4 +1,10 @@
-"""One native Codex cue per delivery. A failed or interrupted attempt leaves the receipt pending."""
+"""One native Codex cue per delivery.
+
+A failure before the queue, or an error exit of `codex queue`, clears the cue's mark, so the
+next cue tries again: a lost wake costs more than a repeated one, as the agent acknowledges
+a letter once. A timeout keeps the mark, as the queue may hold the letter already, and the
+native queue has no idempotency key; Codex `/new` then names the letter to the new thread.
+"""
 
 import subprocess
 from functools import partial
@@ -69,11 +75,23 @@ def cue(service: Service, target: Target, key: str) -> str:
         raise Unanswered(
             TOOL, f"Codex could not start the queue command for {key}: {error}"
         ) from error
-    except subprocess.SubprocessError as error:
+    except subprocess.CalledProcessError as error:
+        slot.update(partial(mark, key, token, ""))
+        raise Unanswered(
+            TOOL,
+            f"Codex refused the queue for {key} (exit {error.returncode}); "
+            "the next cue tries again",
+        ) from error
+    except subprocess.TimeoutExpired as error:
         # The native queue has no idempotency key. A second send could repeat a body.
         if state.found(slot.box(), key).body is None:
             return "acknowledged"
-        raise Unanswered(TOOL, f"Codex handover for {key} is unconfirmed: {error}") from error
+        raise Unanswered(
+            TOOL,
+            f"the Codex wake for {key} is unconfirmed: `codex queue` gave no answer in "
+            f"{QUEUE_TIMEOUT} s; the letter is stored, so do not send it again; `/new` in the "
+            "recipient's Codex names it to the new thread",
+        ) from error
     saved = slot.update(partial(mark, key, token, QUEUED))
     return "acknowledged" if state.found(saved, key).body is None else QUEUED
 
