@@ -61,7 +61,10 @@ In a Herdr terminal, start Codex with `codex --no-daemon`. By default Codex runs
 in a shared background server, and the tool cannot tell which terminal a thread of that
 server belongs to. Such a thread gets no letters, and the hook tells it so.
 
-Review the `SessionStart` hook in Codex `/hooks`. The MCP server `herdr_letters` gives
+Review the `SessionStart` hook in Codex `/hooks`. Codex runs that hook at the first prompt
+of a thread, not at launch, so a Codex with no prompt yet has no mailbox. A thread that
+started before you trusted the hook never gets one: start a new thread (`/new`) or restart
+Codex, and send it a first prompt. The MCP server `herdr_letters` gives
 Codex four tools: `send`, `read`, `ack` and `reply`. For unattended use, select
 **Always allow** for each tool one time.
 
