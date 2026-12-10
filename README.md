@@ -128,8 +128,10 @@ Only the owner can read the folder (mode `0700`).
   next turn. Codex does not start a turn for them. A letter whose wake runs while `/new`
   lands is one of them: its `codex queue` goes to the old thread, and the sender's receipt
   still says `queued`. This path has no live Codex trial.
-- A Codex wake on a connected Core runs `herdr-letters cue` there through `hc exec`.
-  That machine needs `herdr-letters` on its `PATH`.
+- A Codex wake on a connected Core runs `herdr-letters cue` there through `hc exec`, with
+  the environment of that Core's server. It finds the app in the folders the plugin hook
+  searches, then on that server's `PATH`. An app in another folder needs that server's
+  `PATH` or its `HERDR_LETTERS_BIN` to name it.
 - The mailbox of one terminal holds 1 MiB. Unread letters stay until acknowledged. An
   acknowledged letter keeps its receipt for 24 hours, so a retry with its delivery key
   gives the same letter. Then the next write drops it.

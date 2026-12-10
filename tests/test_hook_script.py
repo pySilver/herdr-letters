@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from herdr_letters.mailbox import CUE
+
 ROOT = Path(__file__).parent.parent
 CLAUDE, CODEX = "hooks/hooks.json", "hooks/codex.json"
 INSTALLED = (Path("/opt/homebrew/bin/herdr-letters"), Path("/usr/local/bin/herdr-letters"))
@@ -82,3 +84,22 @@ def test_the_hook_runs_the_app_and_passes_its_exit(
     assert (ran.returncode, ran.stdout, ran.stderr) == printed
     made = tmp_path / "call"
     assert (made.read_text() if made.exists() else None) == call
+
+
+@pytest.mark.skipif(any(one.exists() for one in INSTALLED), reason="installed")
+def test_the_remote_wake_finds_the_app_as_the_hook_does_then_on_path(tmp_path: Path) -> None:
+    def woke(folder: Path, **more: str) -> str:
+        app = folder / "herdr-letters"
+        app.parent.mkdir(parents=True)
+        app.write_text(f'#!/bin/sh\necho "$*" > "{tmp_path}/call"\n')
+        app.chmod(0o755)
+        environ = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), **more}
+        argv = ["/bin/sh", "-c", CUE, "herdr-letters", "t2", "ID"]
+        subprocess.run(argv, env=environ, timeout=10, check=True)
+        return (tmp_path / "call").read_text()
+
+    # Where `uv tool install` puts it, and with no app there, on the far Core's PATH.
+    assert woke(tmp_path / ".local" / "bin") == "cue t2 ID\n"
+    (tmp_path / ".local" / "bin" / "herdr-letters").unlink()
+    elsewhere = tmp_path / "elsewhere"
+    assert woke(elsewhere, PATH=f"{elsewhere}:/usr/bin:/bin") == "cue t2 ID\n"
