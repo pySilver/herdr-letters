@@ -231,14 +231,19 @@ def rebound(previous: Box, owner: Address, binding: Binding) -> Box:
 
     `/clear` in Claude Code and `/new` in Codex start a new native session in the same
     process. Its unread letters go to the new session, with no cue on record, so that the
-    next wake names them again. A new process, or another harness, does not take them."""
+    next wake names them again. A new process, or another harness, does not take them: they
+    leave the mailbox, so they neither wait unseen nor count toward its limit. Their
+    acknowledged receipts stay until `RETAIN`."""
     same = (previous.binding.harness, previous.binding.pid, previous.binding.born) == (
         binding.harness,
         binding.pid,
         binding.born,
     )
-    if not same or previous.owner == owner:
-        return replace(previous, owner=owner, binding=binding)
+    if previous.owner == owner:
+        return replace(previous, binding=binding)
+    if not same:
+        kept = tuple(note for note in previous.letters if note.body is None)
+        return Box(owner, binding, kept)
     letters = tuple(
         replace(note, recipient=owner, cue="")
         if note.body is not None and note.recipient == previous.owner

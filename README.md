@@ -103,7 +103,8 @@ Only the owner can read the folder (mode `0700`).
 - Each agent must be the top-level program of its Herdr terminal. A nested agent or a
   headless agent (`claude -p`, `codex exec`) cannot bind a mailbox.
 - After `/clear` or `/new`, the same agent process keeps its unread letters. A new agent
-  process in the same terminal does not get the letters of the previous process.
+  process in the same terminal does not get the letters of the previous process: the
+  unread ones leave the mailbox.
 - After `/new` in Codex, the hook tells the new thread about waiting letters at its
   next turn. Codex does not start a turn for them. This path has no live Codex trial.
 - A Codex wake on a connected Core runs `herdr-letters cue` there through `hc exec`.

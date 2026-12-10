@@ -41,16 +41,20 @@ def test_two_senders_at_once_lose_no_letter_and_a_lost_reply_writes_once(cores: 
     assert len(review.read(0)) == 3
 
 
-def test_a_clear_keeps_the_unread_letters(cores: Cores) -> None:
+def test_a_clear_keeps_the_unread_letters_and_a_new_process_does_not_take_them(
+    cores: Cores, monkeypatch: pytest.MonkeyPatch
+) -> None:
     lead = registered(LOCAL, "t1")
     review = registered(LOCAL, "t2")
-    unread = lead.send("t2", "before the clear", "unread")
+    unread = lead.send("t2", "x" * 2000, "unread")
     before = review.service.reader()[1].owner.native
     after = str(uuid4())
     cores.pids[after] = cores.pids[before]
     cleared = agent(LOCAL, "t2", after)
     cleared.service.bind("claude", after)
-    [note] = cleared.read(0)
-    assert (note.id, note.cue) == (unread.id, "")
-    cleared.ack((unread.id,))
-    assert cleared.read(0) == ()
+    assert [note.id for note in cleared.read(0)] == [unread.id]
+    # A new process neither takes the old session's unread letter nor carries its weight.
+    monkeypatch.setattr(state, "DOCUMENT_LIMIT", 3000)
+    newer = registered(LOCAL, "t2")
+    sent = lead.send("t2", "y" * 500, "new")
+    assert [note.id for note in newer.read(0)] == [sent.id]
