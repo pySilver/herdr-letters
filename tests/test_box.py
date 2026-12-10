@@ -46,11 +46,11 @@ def test_two_senders_at_once_lose_no_letter_and_a_lost_reply_writes_once(cores: 
     lead.send("t2", "from t1", None)
     assert [note.body for note in review.read(0)] == ["from t3", "from t1"]
     cores.lost = True
-    writes = cores.writes
-    sent = lead.send("t2", "its reply was lost", None)
-    assert cores.writes == writes + 1
-    assert [note.id for note in review.read(0)][-1:] == [sent.id]
-    assert len(review.read(0)) == 3
+    document = (LOCAL, state.document("t2"))
+    version = cores.records[document].version
+    lead.send("t2", "its reply was lost", None)
+    assert cores.records[document].version == version + 1
+    assert [note.body for note in review.read(0)] == ["from t3", "from t1", "its reply was lost"]
 
 
 def test_a_remote_wake_that_does_not_read_names_the_stored_letter(

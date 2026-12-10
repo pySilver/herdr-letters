@@ -4,6 +4,7 @@ import fcntl
 import io
 import os
 from typing import TYPE_CHECKING
+from unittest.mock import Mock
 
 from herdr_letters.hook import command, raw, wake
 from herdr_letters.seat import NATIVE
@@ -58,17 +59,12 @@ def test_a_newer_session_keeps_the_mailbox(tmp_path: Path, monkeypatch: pytest.M
         "HC_TERMINAL_SOCKET": "/core",
     }
     parent = os.getppid()
-    binds: list[str] = []
-
-    def bind(env: dict[str, str], _agent: str) -> bool:
-        binds.append(env[NATIVE])
-        return True
-
+    bind = Mock(return_value=True)
     monkeypatch.setattr(command, "bind", bind)
     script = Script(monkeypatch, letters("A"))
     wake.record({**environ, NATIVE: "newer"}, parent)
     assert not wake.bound({**environ, NATIVE: "older"}, parent)
-    assert binds == []
+    bind.assert_not_called()
     # A second waiter on the same session neither waits nor wakes while the first holds it.
     event: Event = {}
     monkeypatch.setattr(raw, "event", lambda: event)
@@ -78,5 +74,5 @@ def test_a_newer_session_keeps_the_mailbox(tmp_path: Path, monkeypatch: pytest.M
         assert wake.answer(environ) == ""
         event = {"session_id": "newer", "hook_event_name": "SessionStart", "source": "clear"}
         assert wake.answer(environ) == wake.CUE
-    assert binds == ["newer"]
+    assert [call.args[0][NATIVE] for call in bind.call_args_list] == ["newer"]
     assert script.calls == ["read"]

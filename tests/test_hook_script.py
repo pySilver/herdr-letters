@@ -25,8 +25,9 @@ def line(manifest: str) -> str:
 def hooked(
     tmp_path: Path, manifest: str, code: int, **more: str
 ) -> subprocess.CompletedProcess[bytes]:
-    app = tmp_path / "bin" / "herdr-letters"
-    app.parent.mkdir(exist_ok=True)
+    # Where `uv tool install` puts the app, with no XDG_BIN_HOME.
+    app = tmp_path / ".local" / "bin" / "herdr-letters"
+    app.parent.mkdir(parents=True)
     app.write_text(
         f'#!/bin/sh\necho "$* $(cat)" > "{tmp_path}/call"\necho out; echo err >&2; exit {code}\n'
     )
@@ -58,7 +59,15 @@ def hooked(
         (CODEX, 0, {}, (0, b"out\n", b""), "hook codex {}\n"),
         (CODEX, 1, {}, (0, b"", b""), "hook codex {}\n"),
         (CLAUDE, 2, {"HC_TERMINAL_ID": ""}, (0, b"", b""), None),
-        (CLAUDE, 2, {"HERDR_LETTERS_BIN": "bin/herdr-letters"}, (0, b"", b""), None),
+        (CLAUDE, 2, {"HERDR_LETTERS_BIN": ".local/bin/herdr-letters"}, (0, b"", b""), None),
+        pytest.param(
+            CLAUDE,
+            2,
+            {"HERDR_LETTERS_BIN": ""},
+            (2, b"out\n", b"err\n"),
+            "hook wake {}\n",
+            marks=pytest.mark.skipif(any(one.exists() for one in INSTALLED), reason="installed"),
+        ),
     ],
 )
 def test_the_hook_runs_the_app_and_passes_its_exit(
@@ -73,9 +82,3 @@ def test_the_hook_runs_the_app_and_passes_its_exit(
     assert (ran.returncode, ran.stdout, ran.stderr) == printed
     made = tmp_path / "call"
     assert (made.read_text() if made.exists() else None) == call
-
-
-@pytest.mark.skipif(any(one.exists() for one in INSTALLED), reason="an app is installed")
-def test_the_hook_finds_the_app_that_uv_installed(tmp_path: Path) -> None:
-    ran = hooked(tmp_path, CLAUDE, 2, HERDR_LETTERS_BIN="", XDG_BIN_HOME=f"{tmp_path}/bin")
-    assert (ran.returncode, ran.stderr) == (2, b"err\n")

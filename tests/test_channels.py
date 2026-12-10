@@ -1,35 +1,25 @@
 """A wait on Core's subscription misses no letter, on a pipe with a scripted read."""
 
+import io
 import os
-from typing import TYPE_CHECKING, cast
+from typing import cast
 
 import pytest
 
 from herdr_letters import channels
 from herdr_letters.errors import Unanswered
 
-if TYPE_CHECKING:
-    from collections.abc import Callable
-    from typing import IO
-
-    from herdr_letters.box import Letter
-
 RECEIPT = b'{"result":{"subscribed":true}}\n'
 
 
-class Stream:
+class Stream(io.FileIO):
     """The read end of a pipe that records each line it gives in `log`."""
 
-    def __init__(self, descriptor: int, log: list[str]) -> None:
-        self.file = os.fdopen(descriptor, "rb", buffering=0)
-        self.log = log
+    log: list[str]
 
-    def fileno(self) -> int:
-        return self.file.fileno()
-
-    def readline(self) -> bytes:
+    def readline(self, size: int | None = -1) -> bytes:
         self.log.append("line")
-        return self.file.readline()
+        return super().readline(size)
 
 
 def waited(lines: bytes, *reads: tuple[str, ...], close: bool = False, wait: float = 30) -> list:
@@ -44,17 +34,15 @@ def waited(lines: bytes, *reads: tuple[str, ...], close: bool = False, wait: flo
     os.write(into, lines)
     if close:
         os.close(into)
-    stream = Stream(out, log)
-    try:
+    with Stream(out, "rb") as stream:
+        stream.log = log
         deadline = channels.time.monotonic() + wait
-        got = channels.subscribed(
-            cast("IO[bytes]", stream), cast("Callable[[], tuple[Letter, ...]]", read), deadline
-        )
-        return [got, *log]
-    finally:
-        stream.file.close()
-        if not close:
-            os.close(into)
+        try:
+            got = channels.subscribed(stream, cast("channels.Read", read), deadline)
+        finally:
+            if not close:
+                os.close(into)
+    return [got, *log]
 
 
 def test_a_letter_that_arrives_during_a_wait_is_not_missed() -> None:

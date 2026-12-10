@@ -1,7 +1,7 @@
 """A hook's call of the command line: which answers end a waiter, and one parse of its read."""
 
 import subprocess
-from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -39,18 +39,7 @@ def test_a_hook_stops_on_a_final_refusal_and_tries_again_on_the_others(
 
 
 def test_the_waiters_read_reaches_the_mailbox_whole(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[tuple[float, tuple[str, ...], str]] = []
-
-    class Mailbox:
-        service = SimpleNamespace(core="c")
-
-        def __init__(self, _environ: object) -> None:
-            pass
-
-        def read(self, seconds: float, skip: tuple[str, ...], *, lane: str) -> tuple[()]:
-            calls.append((seconds, skip, lane))
-            return ()
-
-    monkeypatch.setattr(mailbox, "Mailbox", Mailbox)
+    box = Mock(**{"read.return_value": (), "service.core": "c"})
+    monkeypatch.setattr(mailbox, "Mailbox", lambda _environ: box)
     assert cli.run(["read", "--wait", "--timeout", "5", "--skip-id", "X"]) == 0
-    assert calls == [(5.0, ("X",), "agent")]
+    box.read.assert_called_once_with(5.0, ("X",), lane="agent")

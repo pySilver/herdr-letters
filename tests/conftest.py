@@ -14,7 +14,7 @@ from herdr_letters.core import Identity, Machine, Machines, Status
 from herdr_letters.errors import Unanswered
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable
 
 LOCAL = "a" * 32
 REMOTE = "b" * 32
@@ -27,15 +27,11 @@ class Cores:
     lost: bool = False
     # Another writer that runs once, just before the next doc.set.
     writer: Callable[[], object] | None = None
-    writes: int = 0
     # The agent process of each native session; a test gives two sessions one pid for /clear.
     pids: dict[str, int] = field(default_factory=dict)
 
     def pid(self, native: str) -> int:
         return self.pids.setdefault(native, 100 + len(self.pids))
-
-    def wire(self, environ: Mapping[str, str]) -> FakeWire:
-        return FakeWire(self, dict(environ))
 
 
 @dataclass
@@ -62,7 +58,6 @@ class FakeWire:
         if params["version"] != before.version:
             raise wire.Conflict
         self.cores.records[key] = state.Document(before.version + 1, params["value"])
-        self.cores.writes += 1
         if self.cores.lost:
             self.cores.lost = False
             raise Unanswered("fixture", "lost reply after commit")
@@ -72,7 +67,7 @@ class FakeWire:
 @pytest.fixture
 def cores(monkeypatch: pytest.MonkeyPatch) -> Cores:
     cores = Cores()
-    monkeypatch.setattr(service, "Wire", cores.wire)
+    monkeypatch.setattr(service, "Wire", lambda environ: FakeWire(cores, dict(environ)))
     monkeypatch.setattr(
         seats,
         "caller",
