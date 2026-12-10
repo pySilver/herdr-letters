@@ -2,7 +2,8 @@
 
 The hook runs on SessionStart and on Stop. It waits on Core for a letter, then exits 2 with
 the cue on stderr: Claude Code starts a turn and never touches the input box. One waiter
-holds each native session's place.
+holds each native session's place. A failed call does not end it: it retries with a bounded
+backoff until its Claude session ends, or until the mailbox is no longer this session's.
 """
 
 import fcntl
@@ -10,6 +11,7 @@ import hashlib
 import io
 import os
 import select
+import time
 from typing import TYPE_CHECKING
 
 from herdr_letters import home
@@ -21,8 +23,13 @@ if TYPE_CHECKING:
 
 # The native Core wait returns on a change. Its timeout also bounds a lost parent's waiter.
 WAIT = 120
+# The pause after a failed call doubles from FIRST_RETRY up to LAST_RETRY seconds. A guess:
+# a Core restart takes a few seconds, and one call a minute costs nothing.
+FIRST_RETRY = 1.0
+LAST_RETRY = 60.0
 PRIVATE = 0o600
 ADDRESS = ("HC_TERMINAL_SOCKET", "HC_TERMINAL_ID", NATIVE)
+STARTS = frozenset(("startup", "resume"))
 CUE = (
     "herdr-letters: letters wait for this terminal. Run `herdr-letters read` for the "
     "letters addressed to it. Acknowledge each received ID with `herdr-letters ack ID`. "
@@ -36,17 +43,15 @@ def answer(environ: Mapping[str, str]) -> str:
     """A single waiter holds each native session's place between its hooks."""
     found = raw.event()
     own = command.native(found, environ)
-    if own is None or raw.text(found, "hook_event_name") not in {
-        "SessionStart",
-        "Stop",
-    }:
+    hook = raw.text(found, "hook_event_name")
+    if own is None or hook not in {"SessionStart", "Stop"}:
         return ""
-    if found.get("hook_event_name") == "SessionStart" and not command.bind(own, "claude"):
+    if hook == "SessionStart" and not command.bind(own, "claude"):
         return ""
-    resume = found.get("source") in {"startup", "resume"}
+    resume = raw.text(found, "source") in STARTS
     with open_stamp(own) as stamp:
         fcntl.flock(stamp, fcntl.LOCK_EX if resume else fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return watch(own, stamp, resume=resume)
+        return watch(own, stamp, fresh=resume)
 
 
 def open_stamp(environ: Mapping[str, str]) -> io.FileIO:
@@ -76,19 +81,25 @@ def connected(parent: int) -> bool:
     return os.getppid() == parent and parent != 1 and not closed
 
 
-def watch(environ: Mapping[str, str], stamp: io.FileIO, *, resume: bool) -> str:
-    """Rearm on Stop without waking twice for a message that still awaits acknowledgement."""
+def pause(parent: int, seconds: float) -> float:
+    """Sleep `seconds` while the session lives, and give the next, longer pause."""
+    deadline = time.monotonic() + seconds
+    while connected(parent) and (left := deadline - time.monotonic()) > 0:
+        time.sleep(min(left, 1.0))
+    return min(seconds * 2, LAST_RETRY)
+
+
+def watch(environ: Mapping[str, str], stamp: io.FileIO, *, fresh: bool) -> str:
+    """Rearm on Stop without waking twice for a letter that still awaits acknowledgment."""
     parent = os.getppid()
-    pending = ids(command.response(environ, "read"))
-    if pending is None:
-        return ""
-    seen = pending.intersection(stamp.readall().decode().splitlines())
-    if resume:
-        seen.clear()
-    skipped = [word for key in sorted(seen) for word in ("--skip-id", key)]
-    while connected(parent):
-        arrived = ids(
-            command.response(
+    try:
+        seen = remembered(environ, stamp, parent, fresh=fresh)
+        if seen is None:
+            return ""
+        skipped = [word for key in sorted(seen) for word in ("--skip-id", key)]
+        delay = FIRST_RETRY
+        while connected(parent):
+            reply = command.response(
                 environ,
                 "read",
                 "--wait",
@@ -97,12 +108,32 @@ def watch(environ: Mapping[str, str], stamp: io.FileIO, *, resume: bool) -> str:
                 *skipped,
                 timeout=WAIT + 10,
             )
-        )
-        if arrived is None:
-            break
-        if arrived and connected(parent):
-            stamp.seek(0)
-            stamp.write("\n".join(sorted(seen | arrived)).encode())
-            stamp.truncate()
-            return CUE
+            arrived = ids(reply)
+            if arrived is None:
+                delay = pause(parent, delay)
+                continue
+            delay = FIRST_RETRY
+            if arrived and connected(parent):
+                stamp.seek(0)
+                stamp.write("\n".join(sorted(seen | arrived)).encode())
+                stamp.truncate()
+                return CUE
+    except command.Ended:
+        return ""
     return ""
+
+
+def remembered(
+    environ: Mapping[str, str], stamp: io.FileIO, parent: int, *, fresh: bool
+) -> set[str] | None:
+    """The pending letters an earlier cue named; none after a startup or a resume. None when
+    the session ended before a read succeeded."""
+    delay = FIRST_RETRY
+    while connected(parent):
+        pending = ids(command.response(environ, "read"))
+        if pending is not None:
+            if fresh:
+                return set()
+            return pending.intersection(stamp.readall().decode().splitlines())
+        delay = pause(parent, delay)
+    return None

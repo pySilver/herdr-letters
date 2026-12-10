@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from herdr_letters.hook.wake import CUE
@@ -149,6 +150,58 @@ def test_outside_herdr_or_with_no_app_the_hook_says_nothing(tmp_path: Path) -> N
     gone = str(tmp_path / "no-such-app")
     assert not woke(stand.hooked(line, start("startup"), HERDR_LETTERS_BIN=gone))
     assert stand.lines() == []
+
+
+# Defect (a): one failed read once ended the waiter, and a letter then waited until the
+# owner touched the session. A failed call now pauses and retries.
+FLAKY = f"""case "$1" in
+  bind) echo '{BOUND}' ;;
+  read) case "$*" in
+    *--wait*)
+      if [ -f failed-once ]; then echo '{LETTER}'
+      else touch failed-once; echo '{FAILED}'; exit 3; fi ;;
+    *) echo '{EMPTY}' ;;
+  esac ;;
+esac"""
+
+
+def test_the_waiter_survives_a_failed_read_and_wakes_for_the_letter(
+    tmp_path: Path,
+) -> None:
+    stand = Stand(tmp_path, FLAKY)
+    began = time.monotonic()
+    assert woke(stand.hooked(manifest_line("Stop"), stop()))
+    assert time.monotonic() - began >= 1
+    assert stand.lines() == [
+        "native:read",
+        "native:read --wait --timeout 120",
+        "native:read --wait --timeout 120",
+    ]
+
+
+DOWN_THEN_UP = f"""case "$1" in
+  read) case "$*" in
+    *--wait*) echo '{LETTER}' ;;
+    *) if [ -f failed-once ]; then echo '{EMPTY}'
+       else touch failed-once; exit 1; fi ;;
+  esac ;;
+esac"""
+
+
+def test_the_first_read_is_retried_too(tmp_path: Path) -> None:
+    stand = Stand(tmp_path, DOWN_THEN_UP)
+    assert woke(stand.hooked(manifest_line("Stop"), stop()))
+    assert stand.lines() == [
+        "native:read",
+        "native:read",
+        "native:read --wait --timeout 120",
+    ]
+
+
+def test_a_mailbox_that_moved_ends_the_waiter(tmp_path: Path) -> None:
+    stand = Stand(tmp_path, f"echo '{MOVED}'; exit 1")
+    assert not woke(stand.hooked(manifest_line("Stop"), stop()))
+    assert stand.lines() == ["native:read"]
 
 
 def test_the_codex_start_binds_its_thread(tmp_path: Path) -> None:

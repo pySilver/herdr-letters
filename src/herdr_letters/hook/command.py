@@ -6,6 +6,7 @@ import subprocess
 import sys
 from typing import TYPE_CHECKING
 
+from herdr_letters.cli.common import MOVED, UNBOUND
 from herdr_letters.hook import raw
 from herdr_letters.seat import NATIVE
 
@@ -13,6 +14,13 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 type Environment = dict[str, str]
+
+# A refusal that says the mailbox is no longer this session's. No later call can change it.
+FINAL = frozenset((MOVED, UNBOUND))
+
+
+class Ended(Exception):
+    """The mailbox is not this session's any more."""
 
 
 def terminal(environ: Mapping[str, str]) -> bool:
@@ -35,7 +43,9 @@ def own_command() -> str:
 
 
 def response(environ: Mapping[str, str], *words: str, timeout: int = 10) -> raw.Event:
-    """A refusal, a timeout and an invalid reply cannot wake a session."""
+    """The command's result; an empty one for a failure that a later call may not meet.
+
+    Ended for a refusal that says the mailbox is no longer this session's."""
     try:
         proc = subprocess.run(
             (own_command(), *words),
@@ -47,13 +57,16 @@ def response(environ: Mapping[str, str], *words: str, timeout: int = 10) -> raw.
         )
     except OSError, subprocess.TimeoutExpired:
         return {}
-    if proc.returncode:
-        return {}
     try:
         envelope = json.loads(proc.stdout)
     except ValueError:
         return {}
-    if isinstance(envelope, dict) and envelope.get("ok") is True:
+    if not isinstance(envelope, dict):
+        return {}
+    refusal = envelope.get("refusal")
+    if isinstance(refusal, dict) and refusal.get("code") in FINAL:
+        raise Ended(refusal.get("why"))
+    if proc.returncode == 0 and envelope.get("ok") is True:
         reply = envelope.get("result")
         if isinstance(reply, dict):
             return reply
@@ -62,4 +75,7 @@ def response(environ: Mapping[str, str], *words: str, timeout: int = 10) -> raw.
 
 def bind(environ: Mapping[str, str], agent: str) -> bool:
     """The CLI checks the foreground program before it associates the native id."""
-    return bool(response(environ, "bind", agent, environ[NATIVE]))
+    try:
+        return bool(response(environ, "bind", agent, environ[NATIVE]))
+    except Ended:
+        return False
